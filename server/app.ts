@@ -5,7 +5,7 @@ import cors from 'cors';
 import morgan from 'morgan';
 import helmet from 'helmet';
 import mongoose from 'mongoose';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 
 import errorHandler from './middleware/errorHandler';
 import { clientUrl } from './config/env';
@@ -30,7 +30,15 @@ app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 1));
 // Plain strings only: ?status[$ne]=done must not turn into an object.
 app.set('query parser', 'simple');
 
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      imgSrc: ["'self'", 'data:', 'https://avatars.githubusercontent.com'],
+      // Would break a copy served over plain http
+      upgradeInsecureRequests: clientUrl().startsWith('https:') ? [] : null,
+    },
+  },
+}));
 if (process.env.NODE_ENV !== 'test') app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
 
 app.get('/api/health', (_req, res) => {

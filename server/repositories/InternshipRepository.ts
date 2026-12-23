@@ -21,7 +21,7 @@ class InternshipRepository extends BaseRepository<IInternshipApplicationDocument
     return this.model.findOneAndUpdate(
       { _id: id, userId, status: { $ne: status } },
       { $set: { status }, $push: { statusHistory: { status, changedAt: new Date() } } },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     ).exec();
   }
 }

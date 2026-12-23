@@ -1,5 +1,5 @@
 import express from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import AuthController from '../controllers/AuthController';
 import { protect } from '../middleware/auth';
 

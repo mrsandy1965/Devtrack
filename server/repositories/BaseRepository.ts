@@ -29,12 +29,12 @@ export default abstract class BaseRepository<T extends Document> {
   }
 
   async update(id: string, data: UpdateQuery<T>): Promise<T | null> {
-    return this.model.findByIdAndUpdate(id, data, { new: true, runValidators: true }).exec();
+    return this.model.findByIdAndUpdate(id, data, { returnDocument: 'after', runValidators: true }).exec();
   }
 
   async updateOwned(id: string, userId: string, data: UpdateQuery<T>): Promise<T | null> {
     return this.model
-      .findOneAndUpdate({ _id: id, userId } as QueryFilter<T>, data, { new: true, runValidators: true })
+      .findOneAndUpdate({ _id: id, userId } as QueryFilter<T>, data, { returnDocument: 'after', runValidators: true })
       .exec();
   }
 

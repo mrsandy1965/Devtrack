@@ -5,7 +5,13 @@ import { FREE_LIMITS, billingEnabled } from '../config/plans';
 class BillingController {
   /** For the pricing page. The price itself lives in Dodo; this label has to match it. */
   plans = asyncHandler(async (_req, res) => {
-    res.json({ success: true, billingEnabled: billingEnabled(), freeLimits: FREE_LIMITS, proPrice: process.env.PRO_PRICE_LABEL || null });
+    res.json({
+      success: true,
+      billingEnabled: billingEnabled(),
+      freeLimits: FREE_LIMITS,
+      proPrice: process.env.PRO_PRICE_LABEL || null,
+      supportEmail: process.env.SUPPORT_EMAIL || null,
+    });
   });
 
   checkout = asyncHandler(async (req, res) => {

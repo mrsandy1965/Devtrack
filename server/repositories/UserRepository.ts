@@ -27,7 +27,7 @@ class UserRepository extends BaseRepository<IUserDocument> {
     return this.model.findOneAndUpdate(
       { verifyTokenHash: hash },
       { $set: { emailVerified: true }, $unset: { verifyTokenHash: 1 } },
-      { new: true }
+      { returnDocument: 'after' }
     ).exec();
   }
 
