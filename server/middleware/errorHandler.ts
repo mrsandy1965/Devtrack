@@ -1,45 +1,28 @@
 import { Request, Response, NextFunction } from 'express';
-import AppError from '../utils/AppError';
 
-export const errorHandler = (err: any, req: Request, res: Response, next: NextFunction): void => {
-  let statusCode = err.statusCode || 500;
-  let message = err.message || 'Internal Server Error';
-
-  if (!err.isOperational) {
-    console.error('[Unexpected Error]', err);
-  }
+const errorHandler = (err: any, _req: Request, res: Response, _next: NextFunction): void => {
+  // body-parser and similar set status on client mistakes such as malformed JSON
+  let statusCode: number = err.statusCode || err.status || 500;
+  let message: string = err.message;
 
   if (err.name === 'CastError') {
     statusCode = 400;
-    message = `Invalid ${err.path}: ${err.value}`;
-  }
-
-  if (err.name === 'ValidationError') {
+    message = `Invalid ${err.path}`;
+  } else if (err.name === 'ValidationError') {
     statusCode = 400;
     message = Object.values(err.errors).map((e: any) => e.message).join(', ');
-  }
-
-  if (err.code === 11000) {
+  } else if (err.code === 11000) {
     statusCode = 409;
-    const field = Object.keys(err.keyValue)[0];
-    message = `${field} already exists`;
+    message = `That ${Object.keys(err.keyValue || { value: 1 })[0]} is already taken`;
   }
 
-  if (err.name === 'JsonWebTokenError') {
-    statusCode = 401;
-    message = 'Invalid authentication token';
+  if (statusCode >= 500) {
+    console.error('[Unexpected Error]', err);
+    // Internal details stay in the log
+    if (!err.isOperational) message = 'Something went wrong on our side. Please try again.';
   }
 
-  if (err.name === 'TokenExpiredError') {
-    statusCode = 401;
-    message = 'Authentication token has expired. Please login again';
-  }
-
-  res.status(statusCode).json({
-    success: false,
-    message,
-    ...(process.env.NODE_ENV === 'development' && { stack: err.stack }),
-  });
+  res.status(statusCode).json({ success: false, message, ...(err.code === 'UPGRADE_REQUIRED' && { code: err.code }) });
 };
 
 export default errorHandler;

@@ -5,28 +5,17 @@ export interface IHabitLogDocument extends Omit<IHabitLog, '_id'>, Document {}
 
 const habitLogSchema = new Schema<IHabitLogDocument>(
   {
-    habitId: {
-      type: Schema.Types.ObjectId,
-      ref: 'Habit',
-      required: true,
-    },
-    userId: {
-      type: Schema.Types.ObjectId,
-      ref: 'User',
-      required: true,
-    },
-    logDate: {
-      type: Date,
-      default: Date.now,
-    },
-    commitCount: {
-      type: Number,
-      default: 0,
-    },
+    habitId:     { type: Schema.Types.ObjectId, ref: 'Habit', required: true },
+    userId:      { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    day:         { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
+    source:      { type: String, enum: ['manual', 'github'], default: 'manual' },
+    commitCount: { type: Number, default: 0 },
   },
   { timestamps: true }
 );
 
-habitLogSchema.index({ habitId: 1, userId: 1, logDate: 1 }, { unique: false });
+// One log per habit per day: logging twice can't inflate streaks or the career score.
+habitLogSchema.index({ habitId: 1, day: 1 }, { unique: true });
+habitLogSchema.index({ userId: 1, day: 1 });
 
 export default mongoose.model<IHabitLogDocument>('HabitLog', habitLogSchema);

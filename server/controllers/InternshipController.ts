@@ -1,62 +1,60 @@
-import { Request, Response } from 'express';
 import InternshipService from '../services/InternshipService';
 import asyncHandler from '../utils/asyncHandler';
-import Validator from '../utils/Validator';
-import AppError from '../utils/AppError';
+import Validator, { Schema } from '../utils/Validator';
+import { INTERNSHIP_STATUSES } from '../../shared/types';
 
-const VALID_STATUSES = ['Applied', 'OA', 'Interview', 'Rejected', 'Offer'];
+const fields: Schema = {
+  companyName:  { type: 'string', max: 120 },
+  role:         { type: 'string', max: 120 },
+  appliedDate:  { type: 'date' },
+  jobLink:      { type: 'url', max: 2000 },
+  source:       { type: 'string', max: 60 },
+  location:     { type: 'string', max: 120 },
+  salary:       { type: 'string', max: 60 },
+  notes:        { type: 'string', max: 5000 },
+  nextAction:   { type: 'string', max: 200 },
+  nextActionAt: { type: 'day', nullable: true },
+};
+const status: Schema[string] = { type: 'string', enum: INTERNSHIP_STATUSES };
 
 class InternshipController {
-  getApplications = asyncHandler(async (req: Request, res: Response) => {
-    const apps = await InternshipService.getApplications((req.user as any)._id || req.user.id);
-    res.status(200).json({ success: true, count: apps.length, applications: apps });
+  getApplications = asyncHandler(async (req, res) => {
+    const applications = await InternshipService.getApplications(req.userId);
+    res.json({ success: true, count: applications.length, applications });
   });
 
-  addApplication = asyncHandler(async (req: Request, res: Response) => {
-    Validator.assert(req.body, {
-      companyName: ['required', { maxLength: 120 }],
-      role:        ['required', { maxLength: 120 }],
-      status:      [{ enum: VALID_STATUSES }],
+  addApplication = asyncHandler(async (req, res) => {
+    const data = Validator.pick(req.body, {
+      ...fields,
+      companyName: { ...fields.companyName, required: true },
+      role: { ...fields.role, required: true },
+      status,
     });
-
-    const app = await InternshipService.addApplication((req.user as any)._id || req.user.id, req.body);
-    res.status(201).json({ success: true, application: app });
+    res.status(201).json({ success: true, application: await InternshipService.addApplication(req.user, data) });
   });
 
-  updateApplication = asyncHandler(async (req: Request, res: Response) => {
-    const app = await InternshipService.getApplicationById(req.params.id);
-    if (!app) throw new AppError('Application not found', 404);
-    if (app.userId.toString() !== ((req.user as any)._id || req.user.id).toString()) throw new AppError('Not authorized', 403);
-
-    const updated = await InternshipService.updateApplication(req.params.id, req.body);
-    res.status(200).json({ success: true, application: updated });
+  /** Status has its own endpoint, because it also writes the history that the stats are built on. */
+  updateApplication = asyncHandler(async (req, res) => {
+    const data = Validator.pick(req.body, fields);
+    res.json({ success: true, application: await InternshipService.updateApplication(req.params.id, req.userId, data) });
   });
 
-  updateStatus = asyncHandler(async (req: Request, res: Response) => {
-    Validator.assert(req.body, {
-      status: ['required', { enum: VALID_STATUSES }],
-    });
-
-    const app = await InternshipService.getApplicationById(req.params.id);
-    if (!app) throw new AppError('Application not found', 404);
-    if (app.userId.toString() !== ((req.user as any)._id || req.user.id).toString()) throw new AppError('Not authorized', 403);
-
-    const updated = await InternshipService.updateStatus(req.params.id, (req.user as any)._id || req.user.id, req.body.status);
-    res.status(200).json({ success: true, application: updated });
+  updateStatus = asyncHandler(async (req, res) => {
+    const data = Validator.pick(req.body, { status: { ...status, required: true } });
+    res.json({ success: true, application: await InternshipService.updateStatus(req.params.id, req.user, data.status) });
   });
 
-  deleteApplication = asyncHandler(async (req: Request, res: Response) => {
-    const app = await InternshipService.getApplicationById(req.params.id);
-    if (!app) throw new AppError('Application not found', 404);
-    if (app.userId.toString() !== ((req.user as any)._id || req.user.id).toString()) throw new AppError('Not authorized', 403);
-
-    await InternshipService.deleteApplication(req.params.id);
-    res.status(200).json({ success: true, message: 'Application deleted' });
+  deleteApplication = asyncHandler(async (req, res) => {
+    await InternshipService.deleteApplication(req.params.id, req.user);
+    res.json({ success: true, message: 'Application deleted' });
   });
 
-  getStats = asyncHandler(async (req: Request, res: Response) => {
-    const stats = await InternshipService.getStats((req.user as any)._id || req.user.id);
-    res.status(200).json({ success: true, stats });
+  getStats = asyncHandler(async (req, res) => {
+    res.json({ success: true, stats: await InternshipService.getStats(req.userId) });
+  });
+
+  getInsights = asyncHandler(async (req, res) => {
+    res.json({ success: true, insights: await InternshipService.getInsights(req.user) });
   });
 }
 

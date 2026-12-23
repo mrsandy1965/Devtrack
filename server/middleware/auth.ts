@@ -1,38 +1,36 @@
 import jwt from 'jsonwebtoken';
 import { Request, Response, NextFunction } from 'express';
-// We will convert UserRepository later. For now, require works or we can pretend it's ts.
 import UserRepository from '../repositories/UserRepository';
-import { IUser } from '../../shared/types';
+import { IUserDocument } from '../models/User';
+import AppError from '../utils/AppError';
+import asyncHandler from '../utils/asyncHandler';
 
-// Augment Express Request interface
 declare global {
   namespace Express {
     interface Request {
-      user: IUser;
+      user: IUserDocument;
+      /** The signed-in user's id, as a string. */
+      userId: string;
     }
   }
 }
 
-export const protect = async (req: Request, res: Response, next: NextFunction): Promise<void | Response> => {
-  let token: string | undefined;
+export const protect = asyncHandler(async (req: Request, _res: Response, next: NextFunction) => {
+  const [scheme, token] = (req.headers.authorization || '').split(' ');
+  if (scheme !== 'Bearer' || !token) throw new AppError('Please sign in', 401);
 
-  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-    token = req.headers.authorization.split(' ')[1];
-  }
-
-  if (!token) {
-    return res.status(401).json({ success: false, message: 'Not authorized, no token' });
-  }
-
+  let claims: { id: string; v?: number };
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET as string) as { id: string };
-    const user = await UserRepository.findById(decoded.id);
-    if (!user) {
-      return res.status(401).json({ success: false, message: 'User not found' });
-    }
-    req.user = user as any; // Cast as any temporarily until UserRepository is fully TS
-    next();
-  } catch (err) {
-    return res.status(401).json({ success: false, message: 'Not authorized, token failed' });
+    claims = jwt.verify(token, process.env.JWT_SECRET as string, { algorithms: ['HS256'] }) as typeof claims;
+  } catch {
+    throw new AppError('Your session has expired. Please sign in again.', 401);
   }
-};
+
+  const user = await UserRepository.findById(claims.id);
+  if (!user || user.tokenVersion !== (claims.v ?? 0)) {
+    throw new AppError('Your session has expired. Please sign in again.', 401);
+  }
+  req.user = user;
+  req.userId = String(user._id);
+  next();
+});

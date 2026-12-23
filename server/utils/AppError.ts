@@ -1,11 +1,8 @@
 class AppError extends Error {
-  public statusCode: number;
-  public isOperational: boolean;
+  public readonly isOperational = true; // Distinguishes known errors from bugs
 
-  constructor(message: string, statusCode: number) {
+  constructor(message: string, public readonly statusCode: number, public readonly code?: string) {
     super(message);
-    this.statusCode = statusCode;
-    this.isOperational = true; // Distinguishes known errors from bugs
     Error.captureStackTrace(this, this.constructor);
   }
 }

@@ -1,51 +1,44 @@
 import FocusSessionRepository from '../repositories/FocusSessionRepository';
+import HabitRepository from '../repositories/HabitRepository';
 import CareerScoreEngine from '../utils/CareerScoreEngine';
-import UserRepository from '../repositories/UserRepository';
-import { IFocusSessionDocument } from '../models/FocusSession';
+import AppError from '../utils/AppError';
+import { IUserDocument } from '../models/User';
 
 class FocusService {
-  async startSession(userId: string, data: Partial<IFocusSessionDocument> = {}): Promise<IFocusSessionDocument> {
-    const session = await FocusSessionRepository.create({
-      userId,
-      duration: data.duration || 25,
-      habitId: data.habitId || null,
-      notes: data.notes || '',
-      startTime: new Date(),
-      sessionDate: new Date(),
-      completed: false,
-    } as any);
-    return session;
+  async startSession(userId: string, data: { duration?: number; habitId?: string; notes?: string }) {
+    if (data.habitId && !(await HabitRepository.findOwned(data.habitId, userId))) throw new AppError('Habit not found', 404);
+    return FocusSessionRepository.create({ ...data, userId });
   }
 
-  async endSession(sessionId: string, userId: string): Promise<IFocusSessionDocument | null> {
-    const session = await FocusSessionRepository.findById(sessionId);
-    if (!session) throw new Error('Session not found');
-    if (session.userId.toString() !== userId.toString()) throw new Error('Not authorized');
+  async endSession(id: string, user: IUserDocument) {
+    const userId = String(user._id);
+    const session = await FocusSessionRepository.findOwned(id, userId);
+    if (!session) throw new AppError('Session not found', 404);
+    if (session.completed) return session;
 
     const endTime = new Date();
-    const updated = await FocusSessionRepository.update(sessionId, {
-      endTime,
-      completed: true,
-    } as any);
-
-    const { total } = await CareerScoreEngine.calculate(userId);
-    await UserRepository.updateCareerScore(userId, total);
-
+    const elapsed = Math.round((endTime.getTime() - new Date(session.startTime).getTime()) / 60_000);
+    const updated = await FocusSessionRepository.updateOwned(id, userId, {
+      $set: { endTime, completed: true, actualMinutes: Math.min(elapsed, session.duration) },
+    });
+    await CareerScoreEngine.refresh(user);
     return updated;
   }
 
-  async getHistory(userId: string): Promise<IFocusSessionDocument[]> {
-    return FocusSessionRepository.findByUser(userId);
+  getHistory(userId: string) {
+    return FocusSessionRepository.history(userId, 50);
   }
 
-  async getStats(userId: string): Promise<any> {
-    const weekly = await FocusSessionRepository.getTotalFocusTime(userId, 7);
-    const monthly = await FocusSessionRepository.getTotalFocusTime(userId, 30);
+  async getStats(userId: string) {
+    const [weekly, monthly] = await Promise.all([
+      FocusSessionRepository.getTotalFocusTime(userId, 7),
+      FocusSessionRepository.getTotalFocusTime(userId, 30),
+    ]);
     return { weekly, monthly };
   }
 
-  async deleteSession(sessionId: string): Promise<IFocusSessionDocument | null> {
-    return FocusSessionRepository.delete(sessionId);
+  async deleteSession(id: string, userId: string): Promise<void> {
+    if (!(await FocusSessionRepository.deleteOwned(id, userId))) throw new AppError('Session not found', 404);
   }
 }
 

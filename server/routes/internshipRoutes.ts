@@ -9,6 +9,7 @@ router.use(protect);
 router.get('/', InternshipController.getApplications);
 router.post('/', InternshipController.addApplication);
 router.get('/stats', InternshipController.getStats);
+router.get('/insights', InternshipController.getInsights);
 router.put('/:id', InternshipController.updateApplication);
 router.patch('/:id/status', InternshipController.updateStatus);
 router.delete('/:id', InternshipController.deleteApplication);

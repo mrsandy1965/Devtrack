@@ -9,13 +9,12 @@ const ProjectSchema = new Schema<IProjectDocument>(
     description: { type: String, default: '', maxlength: 500 },
     color:       { type: String, default: '#6c63ff' },
     icon:        { type: String, default: 'folder' },
-    isPublic:    { type: Boolean, default: false },
+    status:      { type: String, enum: ['active', 'archived'], default: 'active' },
     userId:      { type: Schema.Types.ObjectId, ref: 'User', required: true },
-    progress:    { type: Number, default: 0 },
   },
   { timestamps: true }
 );
 
-ProjectSchema.index({ userId: 1 });
+ProjectSchema.index({ userId: 1, status: 1 });
 
 export default mongoose.model<IProjectDocument>('Project', ProjectSchema);

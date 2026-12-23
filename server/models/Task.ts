@@ -1,10 +1,7 @@
 import mongoose, { Schema, Document } from 'mongoose';
-import { ITask } from '../../shared/types';
+import { ITask, VALID_STATUSES, VALID_PRIORITIES } from '../../shared/types';
 
 export interface ITaskDocument extends Omit<ITask, '_id'>, Document {}
-
-const STATUSES    = ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled'];
-const PRIORITIES  = ['urgent', 'high', 'medium', 'low', 'no_priority'];
 
 const LabelSchema = new Schema(
   {
@@ -21,8 +18,8 @@ const TaskSchema = new Schema<ITaskDocument>(
     projectId:    { type: Schema.Types.ObjectId, ref: 'Project', required: true },
     userId:       { type: Schema.Types.ObjectId, ref: 'User',    required: true },
     
-    status:       { type: String, enum: STATUSES,   default: 'backlog' },
-    priority:     { type: String, enum: PRIORITIES, default: 'no_priority' },
+    status:       { type: String, enum: VALID_STATUSES,   default: 'backlog' },
+    priority:     { type: String, enum: VALID_PRIORITIES, default: 'no_priority' },
 
     labels:       [LabelSchema],
     dueDate:      { type: Date,   default: null },
@@ -31,12 +28,7 @@ const TaskSchema = new Schema<ITaskDocument>(
     orderIndex:   { type: Number, default: 0 },
     
     cycleId:      { type: Schema.Types.ObjectId, ref: 'Cycle', default: null },
-    
-    // Note: completedAt and parentTaskId were in the JS version but not fully mapped in ITask.
-    // If they are strictly needed, we should add them to ITask in shared/types. 
-    // We map them loosely here or omit them depending on STRICT requirements.
-    // I am including subtasks to match the shared ITask interface properly.
-    subtasks:     [{ title: String, completed: { type: Boolean, default: false } }]
+    subtasks:     [{ _id: false, title: { type: String, maxlength: 255 }, completed: { type: Boolean, default: false } }],
   },
   { timestamps: true }
 );
