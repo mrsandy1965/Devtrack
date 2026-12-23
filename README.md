@@ -1,196 +1,76 @@
-# DevTrack — Career OS + Project Management Suite
+# DevTrack
 
-> A full-stack productivity and project management platform for student developers — combining Linear's speed & aesthetics with Jira's issue management, plus a Career OS layer (habit tracking, internship pipeline, focus timer, GitHub sync).
+A career tracker for developers: job applications and follow-ups, coding habits, GitHub activity, focus sessions and project boards in one place.
 
-![Node.js](https://img.shields.io/badge/Node.js-Express-green)
-![React](https://img.shields.io/badge/React-Vite-blue)
-![MongoDB](https://img.shields.io/badge/MongoDB-Mongoose-brightgreen)
-![JWT](https://img.shields.io/badge/Auth-JWT-orange)
+![The dashboard](client/public/dashboard.webp)
 
----
+## What it does
 
-## Features
+| | Free | Pro |
+|---|---|---|
+| Applications, from Applied to Offer, with next steps and dates | 25 | Unlimited |
+| Habits with daily or weekly streaks, on the user's own time zone | 3 | Unlimited |
+| Projects with a drag-and-drop board, issue list and cycles | 2 | Unlimited |
+| GitHub commits counted as habit days | On request | Every morning |
+| Email when a follow-up is due | | Yes |
+| Reply and interview rates for each source | | Yes |
+| Focus timer, public profile, CSV and full data export | Yes | Yes |
 
-### 🗂️ Project Management (Jira/Linear-style)
-| Feature | Description |
-|---|---|
-| **Projects** | Colour-coded projects with icon picker and progress tracking |
-| **Kanban Board** | 5-column drag-and-drop board (Backlog → Todo → In Progress → In Review → Done) |
-| **Issues List** | Grouped by status/priority, multi-select bulk operations |
-| **Task Detail Panel** | Slide-in drawer with inline editing, markdown description, comments, activity timeline |
-| **Cycles (Sprints)** | Time-boxed sprints with burndown stats and task backlog assignment |
-| **`Cmd+K` Command Palette** | Global keyboard-shortcut search + quick navigation |
-| **Activity Log** | Append-only audit trail for every task change |
+The limits are in `server/config/plans.ts`. With no billing keys set, every account gets everything.
 
-### 📈 Career OS
-| Feature | Description |
-|---|---|
-| **Habit Tracker** | Daily/weekly habits with streak tracking and DSA/Project/Learning types |
-| **Internship Tracker** | Kanban pipeline (Applied → OA → Interview → Offer) with conversion stats |
-| **Focus Mode** | Pomodoro-style timer with session history and weekly stats |
-| **GitHub Sync** | Imports commit activity as habit logs; updates contribution heatmap |
-| **Career Score** | Weighted composite score driven by habits, internships, and focus sessions |
+## Run it
 
----
+**With Docker:** `JWT_SECRET=$(openssl rand -hex 32) docker compose up --build`, then open http://localhost:3000.
 
-## Tech Stack
-
-### Backend
-- **Node.js + Express** — REST API
-- **MongoDB + Mongoose** — Database with indexed schemas
-- **JWT** — Stateless authentication
-- **Helmet + express-rate-limit** — Security headers and brute-force protection
-- **Clean Architecture** — Controllers → Services → Repositories → Models
-
-### Frontend
-- **React 19 + Vite** — Fast SPA
-- **React Router v6** — Client-side routing
-- **@dnd-kit** — Drag-and-drop Kanban
-- **Recharts** — Charts and visualizations
-- **Axios** — API client with JWT interceptors
-
----
-
-## Architecture & Design Patterns
-
-```
-server/
-├── config/          # DB singleton, env validation
-├── controllers/     # HTTP layer — validate, delegate, respond
-├── services/        # Business logic — domain rules, orchestration
-├── repositories/    # Data access layer — Mongoose queries only
-├── models/          # Mongoose schemas
-├── middleware/       # Auth (protect), errorHandler
-├── routes/          # Express routers
-└── utils/           # AppError, asyncHandler, Validator, GitHubAdapter, CareerScoreEngine
-```
-
-| Pattern | Where Used |
-|---|---|
-| **Singleton** | `Database.connect()` — single Mongoose connection |
-| **Repository** | All data access via `BaseRepository` subclasses |
-| **Strategy** | `CareerScoreEngine` — swappable scoring strategies |
-| **Adapter** | `GitHubAdapter` — wraps GitHub REST API |
-| **Observer** | `ActivityRepository.log()` — called post-mutation in all services |
-| **Factory** | Task creation via `TaskService.createTask()` — encapsulates defaults |
-
-**OOP Principles observed:**
-- **Encapsulation** — Services expose clean method APIs; no raw DB calls from controllers
-- **Abstraction** — `Validator.assert()` hides all validation logic behind one call
-- **Inheritance** — All repositories extend `BaseRepository` (CRUD inherited)
-- **Polymorphism** — `CareerScoreEngine` strategies are interchangeable
-
----
-
-## Getting Started
-
-### Prerequisites
-- Node.js ≥ 18
-- MongoDB running locally (`mongodb://localhost:27017`)
-
-### Setup
+**For development**, with Node 20.19 or later and MongoDB running locally:
 
 ```bash
-# Clone
-git clone https://github.com/mrsandy1965/Devtrack.git
-cd Devtrack
+cd server && cp .env.example .env   # set JWT_SECRET
+npm install && npm run seed && npm run dev
 
-# Backend
-cd server
-cp .env.example .env     # fill in JWT_SECRET
-npm install
-npm run dev              # → http://localhost:3000
-
-# Frontend (new terminal)
-cd client
-npm install
-npm run dev              # → http://localhost:5173
+cd client && npm install && npm run dev   # http://localhost:5173
 ```
 
-### Environment Variables
+`npm run seed` makes a demo account and prints how to sign in to it.
 
-**`server/.env`**
-```
-PORT=3000
-MONGO_URI=mongodb://localhost:27017/devtrack
-JWT_SECRET=your_secret_key_here
-JWT_EXPIRE=7d
-CLIENT_URL=http://localhost:5173
-NODE_ENV=development
+## Tests
+
+```bash
+cd server && npm test          # needs MongoDB, or set TEST_MONGO_URI
+cd client && npm run lint && npm run build
 ```
 
----
+The server tests start the real app and call it over HTTP. They cover sign-in, whether one user can reach another's records, plan limits, payment webhooks and the daily job. CI runs them against MongoDB 8, and also builds and starts the Docker image.
 
-## API Endpoints
+## Put it online
 
-### Auth
-```
-POST /api/auth/register
-POST /api/auth/login
-GET  /api/auth/me
-```
+`render.yaml` describes one Render service that runs both the API and the client. You also need a MongoDB database, for example on Atlas. Choose a plan with backups, because the free one has none.
 
-### Projects & Tasks
-```
-GET    /api/projects
-POST   /api/projects
-GET    /api/projects/:id
-GET    /api/projects/:id/board       # board view (grouped by status)
-GET    /api/projects/:id/tasks       # list view (filterable)
-POST   /api/projects/:id/tasks       # create task
-PATCH  /api/tasks/:id                # update task (status, priority, etc.)
-DELETE /api/tasks/:id
-POST   /api/tasks/:id/comments
-GET    /api/tasks/search?q=
-POST   /api/tasks/reorder            # drag-drop persist
-```
+Every setting is explained in [`server/.env.example`](server/.env.example). The server refuses to start in production without `MONGO_URI`, `CLIENT_URL` and a `JWT_SECRET` of at least 32 characters.
 
-### Cycles (Sprints)
-```
-GET    /api/projects/:id/cycles
-POST   /api/projects/:id/cycles
-GET    /api/projects/:id/cycles/:cid
-POST   /api/projects/:id/cycles/:cid/tasks
-DELETE /api/projects/:id/cycles/:cid/tasks/:taskId
-```
+To host the client elsewhere, set `VITE_API_URL` to `https://your-api/api` when building it, and `CLIENT_URL` on the server to the client's address.
 
-### Career OS
-```
-GET/POST   /api/habits
-POST       /api/habits/:id/log
-GET        /api/internships
-POST       /api/github/connect
-POST       /api/github/sync
-GET        /api/focus/stats
-GET        /api/dashboard
-```
+### Payments
 
----
+DevTrack sells Pro through [Dodo Payments](https://dodopayments.com), which is the seller on the receipt and handles sales tax.
 
-## Project Structure
+1. In Dodo's test mode, make a subscription product. Put its id, an API key and the price you want shown in `DODO_PRODUCT_ID`, `DODO_API_KEY` and `PRO_PRICE_LABEL`.
+2. Add a webhook for `https://your-site/api/billing/webhook` with the `subscription.*` events, and put its secret in `DODO_WEBHOOK_SECRET`.
+3. Buy Pro with a test card, then cancel it. Settings should follow both times.
+4. For real payments, repeat with live keys and set `DODO_MODE=live`.
 
-```
-Devtrack/
-├── server/
-│   ├── config/            # db.js (Singleton), env.js
-│   ├── controllers/       # Auth, Habit, Internship, Focus, GitHub, Project, Task, Cycle
-│   ├── middleware/        # auth.js (protect), errorHandler.js
-│   ├── models/            # User, Habit, HabitLog, Internship, FocusSession, Project, Task, Comment, Cycle, ActivityLog
-│   ├── repositories/      # BaseRepository + domain repos
-│   ├── routes/            # Express routers
-│   ├── services/          # Business logic layer
-│   └── utils/             # AppError, asyncHandler, Validator, GitHubAdapter, CareerScoreEngine
-└── client/
-    ├── src/
-    │   ├── api/           # services.js (all API calls), client.js (Axios + JWT)
-    │   ├── components/    # Sidebar, Icons, TaskDetailPanel, CommandPalette
-    │   ├── context/       # AuthContext
-    │   └── pages/         # Dashboard, Habits, Internships, Focus, GitHub, Projects, Board, Issues, Cycles
-    └── public/
-```
+### Before you launch
 
----
+- [ ] Replace every `[bracket]` in `client/src/pages/LegalPage.tsx`.
+- [ ] Verify your sending domain with Resend and set `MAIL_FROM`.
+- [ ] Check that the request log shows visitors' own IP addresses. If not, change `TRUST_PROXY_HOPS`.
 
-## Commit History
+## How it's built
 
-Maintained via regular, realistic commits with progressive feature development across multiple days — demonstrating consistent version control practices for SESD evaluation.
+React 19 and Vite in `client`, Express, Mongoose and TypeScript in `server`, shared types in `shared`. A request goes route → controller (checks the input) → service (rules) → repository (database).
+
+- `utils/Validator.ts` keeps only the fields a route names, so a request can't set anything else.
+- `repositories/BaseRepository.ts` has `findOwned`, `updateOwned` and `deleteOwned`. Use them for any id that comes from a request.
+- `jobs/daily.ts` runs inside the server every half hour and handles each user once a day.
+
+The diagrams and `idea.md` in this folder are early design notes and don't match the code in every detail.

@@ -1,0 +1,23 @@
+# The whole product on one machine: JWT_SECRET=$(openssl rand -hex 32) docker compose up --build
+services:
+  app:
+    build: .
+    ports: ["3000:3000"]
+    environment:
+      MONGO_URI: mongodb://db:27017/devtrack
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET to at least 32 random characters}
+      CLIENT_URL: ${CLIENT_URL:-http://localhost:3000}
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-0}
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
+  db:
+    image: mongo:8
+    volumes: ["data:/data/db"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+volumes:
+  data:
