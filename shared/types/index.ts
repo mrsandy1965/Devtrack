@@ -1,6 +1,7 @@
 // shared/types/index.ts
 
-export type ObjectIdStr = string;
+/** A string over the wire, an ObjectId inside Mongoose documents. */
+export type ObjectIdStr = any;
 
 // -- ENUMS --
 export const VALID_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled'] as const;
@@ -23,19 +24,40 @@ export type CycleStatus = typeof CYCLE_STATUSES[number];
 
 export const ACTIVITY_ACTIONS = [
   'created', 'updated_status', 'updated_priority', 'moved_column',
-  'renamed', 'assigned_cycle', 'unassigned_cycle', 'commented'
+  'renamed', 'updated', 'deleted', 'assigned_cycle', 'unassigned_cycle', 'commented'
 ] as const;
 export type ActivityAction = typeof ACTIVITY_ACTIONS[number];
 
 // -- INTERFACES --
 
+export type Plan = 'free' | 'pro';
+
+export interface IBilling {
+  customerId?: string;
+  subscriptionId?: string;
+  status?: string;
+  /** Pro access lasts until this date. */
+  proUntil?: Date | string | null;
+  cancelAtPeriodEnd?: boolean;
+  /** Timestamp of the last webhook applied, so late events can't undo newer ones. */
+  lastEventAt?: Date | string;
+}
+
 export interface IUser {
   _id: ObjectIdStr;
   name: string;
   email: string;
+  emailVerified: boolean;
+  timezone: string;
   githubUsername?: string;
+  /** True once a token proved the account belongs to this user. */
+  githubVerified: boolean;
   avatarUrl?: string;
   careerScore: number;
+  emailReminders: boolean;
+  publicSlug?: string;
+  publicProfile: boolean;
+  billing?: IBilling;
   createdAt: Date | string;
   updatedAt: Date | string;
 }
@@ -47,8 +69,7 @@ export interface IProject {
   description?: string;
   color: string;
   icon?: string;
-  isPublic: boolean;
-  progress: number;
+  status: 'active' | 'archived';
   createdAt: Date | string;
   updatedAt: Date | string;
 }
@@ -92,6 +113,7 @@ export interface IComment {
 
 export interface ICycle {
   _id: ObjectIdStr;
+  userId: ObjectIdStr | IUser;
   projectId: ObjectIdStr | IProject;
   name: string;
   description?: string;
@@ -120,7 +142,7 @@ export interface IHabit {
   title: string;
   type: HabitType;
   recurrence: HabitRecurrence;
-  targetDaysPerWeek: number;
+  githubLinked: boolean;
   isActive: boolean;
   currentStreak: number;
   longestStreak: number;
@@ -133,7 +155,9 @@ export interface IHabitLog {
   _id: ObjectIdStr;
   habitId: ObjectIdStr | IHabit;
   userId: ObjectIdStr | IUser;
-  logDate: Date | string;
+  /** Calendar day in the user's own time zone, YYYY-MM-DD. */
+  day: string;
+  source: 'manual' | 'github';
   commitCount: number;
   createdAt: Date | string;
   updatedAt: Date | string;
@@ -150,9 +174,14 @@ export interface IInternshipApplication {
   companyName: string;
   role: string;
   status: InternshipStatus;
-  applicationDate: Date | string;
-  url?: string;
+  appliedDate: Date | string;
+  jobLink?: string;
+  source?: string;
+  location?: string;
+  salary?: string;
   notes?: string;
+  nextAction?: string;
+  nextActionAt?: string | null;
   statusHistory: IStatusHistory[];
   createdAt: Date | string;
   updatedAt: Date | string;
@@ -162,7 +191,8 @@ export interface IFocusSession {
   _id: ObjectIdStr;
   userId: ObjectIdStr | IUser;
   habitId?: ObjectIdStr | IHabit;
-  duration: number; // minutes
+  duration: number; // planned minutes
+  actualMinutes: number;
   startTime: Date | string;
   endTime?: Date | string;
   sessionDate: Date | string;

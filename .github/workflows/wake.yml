@@ -1,0 +1,17 @@
+# On a free host the server sleeps, and so do its follow-up emails. This wakes it once an hour.
+# It only runs when the repository variable APP_URL is set. Delete it on a paid plan.
+name: Wake the server
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  wake:
+    if: vars.APP_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: curl -fsS --retry 5 --retry-all-errors --max-time 90 "$APP_URL/api/health"
+        env:
+          APP_URL: ${{ vars.APP_URL }}

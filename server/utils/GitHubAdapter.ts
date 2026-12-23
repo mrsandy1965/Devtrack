@@ -1,98 +1,65 @@
 import axios from 'axios';
+import AppError from './AppError';
+import { dayIn } from './days';
 
 /**
  * GitHubAdapter – Adapter Pattern wrapping the GitHub REST API.
- * Abstracts all GitHub HTTP calls behind a consistent interface.
+ * Without the user's own token it uses GITHUB_TOKEN, since GitHub allows only
+ * 60 unauthenticated requests an hour for the whole server.
  */
 class GitHubAdapter {
-  private baseURL: string = 'https://api.github.com';
-  private defaultHeaders: Record<string, string> = {
-    Accept: 'application/vnd.github+json',
-    'X-GitHub-Api-Version': '2022-11-28',
-  };
-
-  private _getHeaders(token: string | null): Record<string, string> {
-    return {
-      ...this.defaultHeaders,
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  }
-
-  async getUserInfo(username: string, token: string | null = null): Promise<any> {
-    const res = await axios.get(`${this.baseURL}/users/${username}`, {
-      headers: this._getHeaders(token),
-    });
-    return res.data;
-  }
-
-  async getRecentCommits(username: string, token: string | null = null, perPage: number = 5): Promise<any[]> {
-    const reposRes = await axios.get(`${this.baseURL}/users/${username}/repos`, {
-      headers: this._getHeaders(token),
-      params: { sort: 'pushed', per_page: perPage, type: 'owner' },
-    });
-
-    const repos = reposRes.data.slice(0, 5);
-
-    let allCommits: any[] = [];
-    for (const repo of repos) {
-      try {
-        const commitsRes = await axios.get(
-          `${this.baseURL}/repos/${username}/${repo.name}/commits`,
-          {
-            headers: this._getHeaders(token),
-            params: { author: username, per_page: 10 },
-          }
-        );
-        const commits = commitsRes.data.map((c: any) => ({
-          sha: c.sha.slice(0, 7),
-          message: c.commit.message.split('\n')[0],
-          date: c.commit.author.date,
-          repo: repo.name,
-          url: c.html_url,
-        }));
-        allCommits = allCommits.concat(commits);
-      } catch {
-        // Skip repos with no access
-      }
+  private async get(path: string, token?: string | null, params?: Record<string, unknown>): Promise<any> {
+    const auth = token || process.env.GITHUB_TOKEN;
+    try {
+      const res = await axios.get(`https://api.github.com${path}`, {
+        params,
+        timeout: 15_000,
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          ...(auth && { Authorization: `Bearer ${auth}` }),
+        },
+      });
+      return res.data;
+    } catch (err: any) {
+      const status = err.response?.status;
+      if (status === 401) throw new AppError('GitHub did not accept that token', 400);
+      if (status === 404) throw new AppError('GitHub has no user with that name', 404);
+      if (status === 403 || status === 429) throw new AppError('GitHub is limiting requests. Try again in an hour, or add a token.', 503);
+      if (status === 409) return []; // an empty repository
+      throw new AppError('GitHub could not be reached. Please try again.', 502);
     }
-
-    allCommits.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-    return allCommits.slice(0, 30);
   }
 
-  async getCommitCountLastNDays(username: string, token: string | null = null, days: number = 30): Promise<{ totalCommits: number; dailyCounts: Record<string, number> }> {
-    const since = new Date();
-    since.setDate(since.getDate() - days);
+  getUser(username: string, token?: string): Promise<{ login: string; avatar_url: string }> {
+    return this.get(`/users/${encodeURIComponent(username)}`, token);
+  }
 
-    const reposRes = await axios.get(`${this.baseURL}/users/${username}/repos`, {
-      headers: this._getHeaders(token),
-      params: { sort: 'pushed', per_page: 10, type: 'owner' },
-    });
+  async getTokenOwner(token: string): Promise<string> {
+    return (await this.get('/user', token)).login.toLowerCase();
+  }
 
-    let totalCommits = 0;
+  /** Commits per day, in the user's time zone, across their 10 most recently pushed repos. */
+  async getDailyCommits(username: string, token: string | null, days: number, timezone: string) {
+    const since = new Date(Date.now() - days * 86_400_000).toISOString();
+    const user = encodeURIComponent(username);
+    // With their own token, /user/repos includes their private repositories.
+    const repos: any[] = token
+      ? await this.get('/user/repos', token, { sort: 'pushed', per_page: 10, affiliation: 'owner' })
+      : await this.get(`/users/${user}/repos`, null, { sort: 'pushed', per_page: 10, type: 'owner' });
+
+    const lists: any[][] = await Promise.all(
+      repos.map((r) =>
+        this.get(`/repos/${user}/${encodeURIComponent(r.name)}/commits`, token, { author: username, since, per_page: 100 })
+      )
+    );
+    const commits = lists.flat();
     const dailyCounts: Record<string, number> = {};
-
-    for (const repo of reposRes.data.slice(0, 10)) {
-      try {
-        const commitsRes = await axios.get(
-          `${this.baseURL}/repos/${username}/${repo.name}/commits`,
-          {
-            headers: this._getHeaders(token),
-            params: { author: username, since: since.toISOString(), per_page: 100 },
-          }
-        );
-        totalCommits += commitsRes.data.length;
-
-        commitsRes.data.forEach((c: any) => {
-          const day = c.commit.author.date.split('T')[0];
-          dailyCounts[day] = (dailyCounts[day] || 0) + 1;
-        });
-      } catch {
-        // Skip
-      }
+    for (const c of commits) {
+      const day = dayIn(timezone, new Date(c.commit.author.date));
+      dailyCounts[day] = (dailyCounts[day] || 0) + 1;
     }
-
-    return { totalCommits, dailyCounts };
+    return { totalCommits: commits.length, dailyCounts };
   }
 }
 

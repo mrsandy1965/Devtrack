@@ -14,12 +14,8 @@ class ActivityRepository extends BaseRepository<IActivityLogDocument> {
       .exec();
   }
 
-  findByUser(userId: string, limit: number = 50): Promise<IActivityLogDocument[]> {
-    return this.model.find({ userId })
-      .sort({ createdAt: -1 })
-      .limit(limit)
-      .populate('userId', 'name avatarUrl')
-      .exec();
+  log(userId: string, entityType: 'Project' | 'Task' | 'Cycle', entityId: unknown, action: string, message: string) {
+    return this.create({ userId, entityType, entityId, action, metadata: { message } });
   }
 }
 

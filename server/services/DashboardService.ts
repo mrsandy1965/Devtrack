@@ -1,47 +1,32 @@
 import CareerScoreEngine from '../utils/CareerScoreEngine';
-import HabitRepository from '../repositories/HabitRepository';
-import InternshipRepository from '../repositories/InternshipRepository';
-import FocusSessionRepository from '../repositories/FocusSessionRepository';
 import HabitLogRepository from '../repositories/HabitLogRepository';
+import FocusSessionRepository from '../repositories/FocusSessionRepository';
+import HabitService from './HabitService';
+import InternshipService from './InternshipService';
+import { IUserDocument } from '../models/User';
 
 class DashboardService {
-  async getDashboardData(userId: string): Promise<any> {
-    const [
-      habits,
-      internshipStats,
-      weeklyFocus,
-      careerScoreResult,
-      recentLogs,
-      heatmap,
-    ] = await Promise.all([
-      HabitRepository.findActiveByUser(userId),
-      InternshipRepository.getConversionStats(userId),
+  async getDashboardData(user: IUserDocument) {
+    const userId = String(user._id);
+    const [habits, internships, focus, score, recentActivity, heatmap, followUps] = await Promise.all([
+      HabitService.getUserHabits(user),
+      InternshipService.getStats(userId),
       FocusSessionRepository.getTotalFocusTime(userId, 7),
-      CareerScoreEngine.calculate(userId),
-      HabitLogRepository.findByUserAndDateRange(
-        userId,
-        new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
-        new Date()
-      ),
-      HabitLogRepository.getHeatmapData(userId, 90),
+      CareerScoreEngine.calculate(user),
+      HabitLogRepository.recentByUser(userId, 10),
+      HabitService.getHeatmapData(user),
+      InternshipService.getDue(user),
     ]);
 
-    const topStreak = habits.length
-      ? Math.max(...habits.map((h: any) => h.currentStreak || 0))
-      : 0;
-
     return {
-      careerScore: careerScoreResult.total,
-      scoreBreakdown: careerScoreResult.breakdown,
-      habits: {
-        total: habits.length,
-        topStreak,
-        list: habits.slice(0, 5),
-      },
-      internships: internshipStats,
-      focus: weeklyFocus,
-      recentActivity: recentLogs.slice(0, 10),
+      careerScore: score.total,
+      scoreBreakdown: score.breakdown,
+      habits: { total: habits.length, topStreak: Math.max(0, ...habits.map((h) => h.currentStreak)) },
+      internships,
+      focus,
+      recentActivity,
       heatmap,
+      followUps,
     };
   }
 }

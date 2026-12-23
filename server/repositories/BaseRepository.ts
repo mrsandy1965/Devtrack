@@ -1,9 +1,9 @@
-import { Model, Document, FilterQuery, UpdateQuery } from 'mongoose';
+import { Model, Document, QueryFilter, UpdateQuery } from 'mongoose';
 
 /**
  * BaseRepository – Abstract base class for all repositories.
- * Implements Repository Pattern.
- * All entity-specific repos extend this class.
+ * The *Owned methods are the only ones services should use for ids that come from
+ * a request: they match on userId too, so another user's record reads as missing.
  */
 export default abstract class BaseRepository<T extends Document> {
   protected model: Model<T>;
@@ -16,31 +16,37 @@ export default abstract class BaseRepository<T extends Document> {
     return this.model.findById(id).exec();
   }
 
-  async findAll(filter: FilterQuery<T> = {}, options: any = {}): Promise<T[]> {
-    const { sort = { createdAt: -1 }, limit, skip } = options;
-    let query = this.model.find(filter).sort(sort);
-    if (skip) query = query.skip(skip);
-    if (limit) query = query.limit(limit);
-    return query.exec();
+  async findOwned(id: string, userId: string): Promise<T | null> {
+    return this.model.findOne({ _id: id, userId } as QueryFilter<T>).exec();
   }
 
-  async findByUser(userId: string, filter: FilterQuery<T> = {}): Promise<T[]> {
+  async findByUser(userId: string, filter: QueryFilter<T> = {}): Promise<T[]> {
     return this.model.find({ userId, ...filter }).sort({ createdAt: -1 }).exec();
   }
 
-  async create(data: Partial<T>): Promise<T> {
-    return this.model.create(data);
+  async create(data: Record<string, any>): Promise<T> {
+    return this.model.create(data as any) as unknown as Promise<T>;
   }
 
   async update(id: string, data: UpdateQuery<T>): Promise<T | null> {
-    return this.model.findByIdAndUpdate(id, data, { new: true, runValidators: true }).exec();
+    return this.model.findByIdAndUpdate(id, data, { returnDocument: 'after', runValidators: true }).exec();
   }
 
-  async delete(id: string): Promise<T | null> {
-    return this.model.findByIdAndDelete(id).exec();
+  async updateOwned(id: string, userId: string, data: UpdateQuery<T>): Promise<T | null> {
+    return this.model
+      .findOneAndUpdate({ _id: id, userId } as QueryFilter<T>, data, { returnDocument: 'after', runValidators: true })
+      .exec();
   }
 
-  async count(filter: FilterQuery<T> = {}): Promise<number> {
+  async deleteOwned(id: string, userId: string): Promise<T | null> {
+    return this.model.findOneAndDelete({ _id: id, userId } as QueryFilter<T>).exec();
+  }
+
+  async deleteMany(filter: QueryFilter<T>): Promise<void> {
+    await this.model.deleteMany(filter).exec();
+  }
+
+  async count(filter: QueryFilter<T> = {}): Promise<number> {
     return this.model.countDocuments(filter).exec();
   }
 }

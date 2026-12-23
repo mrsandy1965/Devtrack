@@ -1,15 +1,10 @@
-import { Request, Response, NextFunction } from 'express';
 import DashboardService from '../services/DashboardService';
+import asyncHandler from '../utils/asyncHandler';
 
 class DashboardController {
-  async getDashboard(req: Request, res: Response, next: NextFunction) {
-    try {
-      const data = await DashboardService.getDashboardData((req.user as any)._id || req.user.id);
-      res.status(200).json({ success: true, data });
-    } catch (err) {
-      next(err);
-    }
-  }
+  getDashboard = asyncHandler(async (req, res) => {
+    res.json({ success: true, data: await DashboardService.getDashboardData(req.user) });
+  });
 }
 
 export default new DashboardController();

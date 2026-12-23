@@ -1,143 +1,76 @@
-import TaskRepository from '../repositories/TaskRepository';
-import ProjectRepository from '../repositories/ProjectRepository';
+import TaskRepository, { TaskFilters } from '../repositories/TaskRepository';
 import CommentRepository from '../repositories/CommentRepository';
 import ActivityRepository from '../repositories/ActivityRepository';
+import ProjectService from './ProjectService';
 import AppError from '../utils/AppError';
 import { ITaskDocument } from '../models/Task';
-import { ICommentDocument } from '../models/Comment';
+
+const label = (v: unknown) => String(v).replace(/_/g, ' ');
 
 class TaskService {
-  async _assertOwner(taskId: string, userId: string): Promise<ITaskDocument> {
-    const task = await TaskRepository.findById(taskId);
-    if (!task) throw new AppError('Task not found', 404);
-
-    const project = await ProjectRepository.findById(task.projectId.toString());
-    if (!project || project.userId.toString() !== userId.toString()) {
-      throw new AppError('Not authorized', 403);
-    }
+  async createTask(userId: string, projectId: string, data: Record<string, any>): Promise<ITaskDocument> {
+    await ProjectService.getProject(projectId, userId);
+    const orderIndex = await TaskRepository.nextOrderIndex(projectId, data.status || 'backlog');
+    const task = await TaskRepository.create({ ...data, projectId, userId, orderIndex });
+    await ActivityRepository.log(userId, 'Task', task._id, 'created', 'Created the task');
     return task;
   }
 
-  async createTask(userId: string, projectId: string, data: Partial<ITaskDocument>): Promise<ITaskDocument> {
-    const project = await ProjectRepository.findById(projectId);
-    if (!project) throw new AppError('Project not found', 404);
-    if (project.userId.toString() !== userId.toString()) throw new AppError('Not authorized', 403);
-
-    const existing = await TaskRepository.findByProject(projectId, { status: data.status || 'backlog' });
-    const orderIndex = existing.length;
-
-    const task = await TaskRepository.create({ ...data, projectId, userId, orderIndex } as Partial<ITaskDocument>);
-
-    await ActivityRepository.create({
-      entityType: 'Task',
-      entityId: task._id as any,
-      userId: userId as any,
-      action: 'created',
-      metadata: { message: `Created task "${task.title}"` },
-    });
-
-    return task;
+  async getProjectTasks(projectId: string, userId: string, filters: TaskFilters = {}): Promise<ITaskDocument[]> {
+    await ProjectService.getProject(projectId, userId);
+    return TaskRepository.findByProject(projectId, userId, filters);
   }
 
-  async getProjectTasks(projectId: string, filters: any = {}): Promise<ITaskDocument[]> {
-    return TaskRepository.findByProject(projectId, filters);
-  }
-
-  async getTasksPaginated(projectId: string, options: any = {}): Promise<any> {
-    return TaskRepository.findByProjectPaginated(projectId, options);
-  }
-
-  async getTask(taskId: string): Promise<ITaskDocument> {
-    const task = await TaskRepository.findById(taskId);
+  async getTask(id: string, userId: string): Promise<ITaskDocument> {
+    const task = await TaskRepository.findOwned(id, userId);
     if (!task) throw new AppError('Task not found', 404);
     return task;
   }
 
-  async updateTask(taskId: string, userId: string, data: Partial<ITaskDocument>): Promise<ITaskDocument | null> {
-    const task = await this._assertOwner(taskId, userId);
-    const updated = await TaskRepository.update(taskId, data);
+  async getTaskDetail(id: string, userId: string) {
+    const task = await this.getTask(id, userId);
+    const [comments, activity] = await Promise.all([CommentRepository.findByTask(id), ActivityRepository.findByEntity(id)]);
+    return { task, comments, activity };
+  }
 
-    const changes = Object.keys(data)
-      .filter((k) => ['status', 'priority', 'cycleId'].includes(k))
-      .map((k) => `${k}: ${(task as any)[k]} → ${(data as any)[k]}`);
+  async updateTask(id: string, userId: string, data: Record<string, any>): Promise<ITaskDocument> {
+    const before = await this.getTask(id, userId);
+    const task = await TaskRepository.updateOwned(id, userId, { $set: data });
+    if (!task) throw new AppError('Task not found', 404);
 
+    const changes = (['status', 'priority'] as const)
+      .filter((k) => data[k] && data[k] !== before[k])
+      .map((k) => `${k} from ${label(before[k])} to ${label(data[k])}`);
+    if (data.title && data.title !== before.title) changes.push('the title');
     if (changes.length > 0) {
-      await ActivityRepository.create({
-        entityType: 'Task',
-        entityId: taskId as any,
-        userId: userId as any,
-        action: 'updated',
-        metadata: {
-          oldValue: task.status,
-          newValue: data.status || task.status,
-          message: `Updated ${changes.join(', ')} on "${task.title}"`,
-        },
-      });
+      await ActivityRepository.log(userId, 'Task', id, 'updated', `Changed ${changes.join(' and ')}`);
     }
-
-    return updated;
+    return task;
   }
 
-  async deleteTask(taskId: string, userId: string): Promise<void> {
-    const task = await this._assertOwner(taskId, userId);
-    await TaskRepository.delete(taskId);
-
-    await ActivityRepository.create({
-      entityType: 'Task',
-      entityId: taskId as any,
-      userId: userId as any,
-      action: 'deleted',
-      metadata: { message: `Deleted task "${task.title}"` },
-    });
+  async deleteTask(id: string, userId: string): Promise<void> {
+    if (!(await TaskRepository.deleteOwned(id, userId))) throw new AppError('Task not found', 404);
+    await CommentRepository.deleteMany({ taskId: id });
+    await ActivityRepository.deleteMany({ userId, entityId: id });
   }
 
-  async reorderTasks(updates: any[]): Promise<any> {
-    return TaskRepository.bulkUpdateOrder(updates);
+  reorderTasks(userId: string, updates: { id: string; orderIndex: number; status?: string }[]): Promise<void> {
+    return TaskRepository.reorder(userId, updates);
   }
 
-  async getSubtasks(parentTaskId: string): Promise<ITaskDocument[]> {
-    return TaskRepository.findSubtasks(parentTaskId);
+  async addComment(taskId: string, userId: string, content: string) {
+    await this.getTask(taskId, userId);
+    const comment = await CommentRepository.create({ taskId, userId, content });
+    return comment.populate('userId', 'name avatarUrl');
   }
 
-  async addComment(taskId: string, userId: string, content: string): Promise<ICommentDocument> {
-    const task = await TaskRepository.findById(taskId);
-    if (!task) throw new AppError('Task not found', 404);
-
-    const comment = await CommentRepository.create({ taskId, userId, content } as Partial<ICommentDocument>);
-
-    await ActivityRepository.create({
-      entityType: 'Task',
-      entityId: taskId as any,
-      userId: userId as any,
-      action: 'commented',
-      metadata: { message: `Commented on "${task.title}"` },
-    });
-
-    return comment;
+  async deleteComment(id: string, userId: string): Promise<void> {
+    if (!(await CommentRepository.deleteOwned(id, userId))) throw new AppError('Comment not found', 404);
   }
 
-  async getComments(taskId: string): Promise<ICommentDocument[]> {
-    return CommentRepository.findByTask(taskId);
-  }
-
-  async deleteComment(commentId: string, userId: string): Promise<ICommentDocument | null> {
-    const comment = await CommentRepository.findById(commentId);
-    if (!comment) throw new AppError('Comment not found', 404);
-    if (comment.userId.toString() !== userId.toString()) throw new AppError('Not authorized', 403);
-    return CommentRepository.delete(commentId);
-  }
-
-  async getActivity(taskId: string): Promise<any[]> {
-    return ActivityRepository.findByEntity(taskId, 50);
-  }
-
-  async getProjectStats(projectId: string): Promise<Record<string, number>> {
-    return TaskRepository.getStatusStats(projectId);
-  }
-
-  async search(userId: string, q: string): Promise<any[]> {
-    if (!q || q.trim().length < 2) return [];
-    return TaskRepository.search(userId, q.trim());
+  search(userId: string, q: string): Promise<ITaskDocument[]> {
+    const text = q.trim().slice(0, 100);
+    return text.length < 2 ? Promise.resolve([]) : TaskRepository.search(userId, text);
   }
 }
 

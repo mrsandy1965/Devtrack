@@ -1,0 +1,36 @@
+# Render Blueprint: one service runs the API and the client. The database is separate, on MongoDB Atlas.
+services:
+  - type: web
+    name: devtrack
+    runtime: docker
+    plan: free # sleeps after 15 quiet minutes; change to 0.5c-512mb ($7 a month) once people pay
+    region: singapore
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MONGO_URI
+        sync: false
+      - key: CLIENT_URL # the public address, for example https://devtrack.example.com
+        sync: false
+      - key: TRUST_PROXY_HOPS # check: the request log should show visitors' own IP addresses
+        value: "3"
+      - key: SUPPORT_EMAIL
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: DODO_API_KEY
+        sync: false
+      - key: DODO_PRODUCT_ID
+        sync: false
+      - key: DODO_WEBHOOK_SECRET
+        sync: false
+      - key: DODO_MODE
+        value: test
+      - key: PRO_PRICE_LABEL
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false

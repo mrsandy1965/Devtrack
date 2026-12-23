@@ -1,11 +1,15 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { projectsAPI, cyclesAPI } from '../api/services';
+import Field from '../components/Field';
+import Modal from '../components/Modal';
 import { IconPlus, IconTrash } from '../components/Icons';
+import { localDay, shiftDays, showDay } from '../utils/dates';
+import { notify, notifyError } from '../utils/notify';
 
 const STATUS_COLOR: Record<string, string> = { upcoming: '#6b7280', active: '#10b981', completed: '#3b82f6' };
 
-function BurndownBar({ percent, color }: { percent: number; color: string }) {
+function ProgressBar({ percent, color }: { percent: number; color: string }) {
   return (
     <div style={{ height: 6, background: 'var(--border)', borderRadius: 999, overflow: 'hidden' }}>
       <div style={{ height: '100%', width: `${percent}%`, background: color, borderRadius: 999, transition: 'width 0.6s ease' }} />
@@ -14,55 +18,45 @@ function BurndownBar({ percent, color }: { percent: number; color: string }) {
 }
 
 function NewCycleModal({ onClose, onSave }: { onClose: () => void; onSave: (data: any) => Promise<void> }) {
-  const today = new Date().toISOString().split('T')[0];
-  const twoWeeks = new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0];
-  const [form, setForm] = useState({ name: '', startDate: today, endDate: twoWeeks, description: '' });
+  const [form, setForm] = useState({ name: '', startDate: localDay(), endDate: localDay(shiftDays(13)), description: '' });
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    try { await onSave(form); onClose(); }
-    catch (err: any) { alert(err.response?.data?.message || 'Failed'); }
-    finally { setLoading(false); }
+    try {
+      await onSave(form);
+      onClose();
+    } catch (err) {
+      notifyError(err);
+      setLoading(false);
+    }
   };
 
   return (
-    <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal">
-        <h2 className="modal-title">New Cycle (Sprint)</h2>
-        <form onSubmit={handleSubmit} className="flex-col gap-16">
-          <div className="form-group">
-            <label className="form-label">Cycle Name</label>
-            <input className="form-input" placeholder="Sprint 1 — Auth & Core" value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })} required autoFocus />
-          </div>
-          <div className="grid-2">
-            <div className="form-group">
-              <label className="form-label">Start Date</label>
-              <input type="date" className="form-input" value={form.startDate}
-                onChange={(e) => setForm({ ...form, startDate: e.target.value })} required />
-            </div>
-            <div className="form-group">
-              <label className="form-label">End Date</label>
-              <input type="date" className="form-input" value={form.endDate}
-                onChange={(e) => setForm({ ...form, endDate: e.target.value })} required />
-            </div>
-          </div>
-          <div className="form-group">
-            <label className="form-label">Description (optional)</label>
-            <textarea className="form-textarea" rows={2} value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })} />
-          </div>
-          <div className="flex gap-12">
-            <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={loading}>
-              {loading ? 'Creating...' : 'Create Cycle'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <Modal title="New cycle" onClose={onClose}>
+      <form onSubmit={handleSubmit} className="flex-col gap-16">
+        <Field label="Name">
+          <input className="form-input" placeholder="Launch sprint" maxLength={100} required autoFocus
+            value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        </Field>
+        <div className="grid-2">
+          <Field label="Starts">
+            <input type="date" className="form-input" required value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
+          </Field>
+          <Field label="Ends">
+            <input type="date" className="form-input" required value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
+          </Field>
+        </div>
+        <Field label="Description (optional)">
+          <textarea className="form-textarea" rows={2} maxLength={500} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+        </Field>
+        <div className="flex gap-12">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn btn-primary grow" disabled={loading}>{loading ? 'Creating...' : 'Create cycle'}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -73,13 +67,10 @@ export default function CyclesPage() {
   const [project, setProject]   = useState<any>(null);
   const [cycles, setCycles]     = useState<any[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);  // cycle._id
-  const [detail, setDetail]     = useState<Record<string, any>>({});    // { [cycleId]: { burndown, tasks } }
+  const [detail, setDetail]     = useState<Record<string, any>>({});    // { [cycleId]: { progress, tasks } }
   const [loading, setLoading]   = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [unassigned, setUnassigned] = useState<any[]>([]);   // tasks not in any cycle
-  const [toast, setToast] = useState('');
-
-  const showToast = (msg: string) => { setToast(msg); setTimeout(() => setToast(''), 3000); };
 
   const load = useCallback(async () => {
     if (!projectId) return;
@@ -90,59 +81,47 @@ export default function CyclesPage() {
     ]);
     setProject(projRes.data.project);
     setCycles(cycleRes.data.cycles);
-    setUnassigned(taskRes.data.tasks.filter((t: any) => !t.cycleId && t.status !== 'done'));
+    setUnassigned(taskRes.data.tasks.filter((t: any) => !t.cycleId && !['done', 'cancelled'].includes(t.status)));
   }, [projectId]);
 
-  useEffect(() => { load().finally(() => setLoading(false)); }, [load]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- set only once the requests return
+  useEffect(() => { load().catch(notifyError).finally(() => setLoading(false)); }, [load]);
 
-  const expandCycle = async (cycleId: string) => {
-    if (expanded === cycleId) { setExpanded(null); return; }
-    setExpanded(cycleId);
-    if (!detail[cycleId] && projectId) {
-      const res = await cyclesAPI.get(projectId, cycleId);
-      setDetail((prev) => ({ ...prev, [cycleId]: res.data }));
-    }
+  const loadDetail = async (cycleId: string) => {
+    const res = await cyclesAPI.get(projectId!, cycleId);
+    setDetail((prev) => ({ ...prev, [cycleId]: res.data }));
+  };
+
+  const expandCycle = (cycleId: string) => {
+    setExpanded(expanded === cycleId ? null : cycleId);
+    if (expanded !== cycleId) loadDetail(cycleId).catch(notifyError);
   };
 
   const createCycle = async (data: any) => {
-    if (!projectId) return;
-    const res = await cyclesAPI.create(projectId, data);
-    setCycles((prev) => [res.data.cycle, ...prev]);
-    showToast('Cycle created');
+    await cyclesAPI.create(projectId!, data);
+    await load();
+    notify('Cycle created');
   };
 
   const deleteCycle = async (cycleId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!projectId) return;
-    if (!confirm('Delete this cycle? Tasks will be unassigned.')) return;
-    await cyclesAPI.delete(projectId, cycleId);
-    setCycles((prev) => prev.filter((c) => c._id !== cycleId));
-    if (expanded === cycleId) setExpanded(null);
-    showToast('Cycle deleted');
+    if (!confirm('Delete this cycle? Its tasks stay in the project.')) return;
+    try {
+      await cyclesAPI.delete(projectId!, cycleId);
+      if (expanded === cycleId) setExpanded(null);
+      await load();
+      notify('Cycle deleted');
+    } catch (err) { notifyError(err); }
   };
 
-  const addTaskToCycle = async (cycleId: string, taskId: string) => {
-    if (!projectId) return;
-    await cyclesAPI.addTask(projectId, cycleId, taskId);
-    showToast('Task added to cycle');
-    setUnassigned((prev) => prev.filter((t) => t._id !== taskId));
-    // Refresh detail
-    const res = await cyclesAPI.get(projectId, cycleId);
-    setDetail((prev) => ({ ...prev, [cycleId]: res.data }));
-  };
-
-  const removeTaskFromCycle = async (cycleId: string, taskId: string) => {
-    if (!projectId) return;
-    await cyclesAPI.removeTask(projectId, cycleId, taskId);
-    showToast('Task removed from cycle');
-    const res = await cyclesAPI.get(projectId, cycleId);
-    setDetail((prev) => ({ ...prev, [cycleId]: res.data }));
-    load();
+  const assign = async (action: 'addTask' | 'removeTask', cycleId: string, taskId: string) => {
+    try {
+      await cyclesAPI[action](projectId!, cycleId, taskId);
+      await Promise.all([loadDetail(cycleId), load()]);
+    } catch (err) { notifyError(err); }
   };
 
   if (loading) return <div className="loading-screen"><div className="loader" /></div>;
-
-  const formatDate = (d: string) => new Date(d).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' });
 
   return (
     <div className="fade-in">
@@ -157,25 +136,25 @@ export default function CyclesPage() {
           <button className="btn btn-ghost btn-sm" onClick={() => navigate(`/projects/${projectId}/board`)}>Board</button>
           <button className="btn btn-ghost btn-sm" onClick={() => navigate(`/projects/${projectId}/issues`)}>Issues</button>
           <button className="btn btn-primary btn-sm" onClick={() => setShowModal(true)}>
-            <IconPlus size={15} /> New Cycle
+            <IconPlus size={15} /> New cycle
           </button>
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 20, alignItems: 'start' }}>
+      <div style={{ display: 'grid', gap: 20, alignItems: 'start' }} className="cycles-layout">
         {/* Cycles list */}
         <div className="flex-col gap-12">
           {cycles.length === 0 ? (
             <div className="empty-state" style={{ paddingTop: 60 }}>
               <div style={{ fontSize: 48, opacity: 0.3 }}>◷</div>
-              <div className="empty-state-text">No cycles yet. Plan your first sprint!</div>
+              <div className="empty-state-text">No cycles yet. Plan your first sprint.</div>
               <button className="btn btn-primary mt-16" onClick={() => setShowModal(true)}>
-                <IconPlus size={15} /> New Cycle
+                <IconPlus size={15} /> New cycle
               </button>
             </div>
           ) : cycles.map((cycle) => {
             const d = detail[cycle._id];
-            const burndown = d?.burndown || { total: 0, done: 0, remaining: 0, percent: 0 };
+            const progress = d?.progress || { total: 0, done: 0, remaining: 0, percent: 0 };
             const tasks = d?.tasks || [];
             const isExpanded = expanded === cycle._id;
 
@@ -195,20 +174,20 @@ export default function CyclesPage() {
                         </span>
                       </div>
                       <span className="text-xs text-muted">
-                        {formatDate(cycle.startDate)} → {formatDate(cycle.endDate)}
+                        {showDay(cycle.startDate)} to {showDay(cycle.endDate, true)}
                       </span>
                     </div>
                   </div>
                   <div className="flex gap-12" style={{ alignItems: 'center' }}>
                     {d && (
                       <div style={{ textAlign: 'right' }}>
-                        <div className="text-xs text-muted mb-4">{burndown.done}/{burndown.total} done</div>
+                        <div className="text-xs text-muted mb-4">{progress.done}/{progress.total} done</div>
                         <div style={{ width: 120 }}>
-                          <BurndownBar percent={burndown.percent} color={STATUS_COLOR[cycle.status]} />
+                          <ProgressBar percent={progress.percent} color={STATUS_COLOR[cycle.status]} />
                         </div>
                       </div>
                     )}
-                    <button className="btn btn-danger btn-icon btn-sm" onClick={(e) => deleteCycle(cycle._id, e)}>
+                    <button className="btn btn-danger btn-icon btn-sm" aria-label={`Delete ${cycle.name}`} onClick={(e) => deleteCycle(cycle._id, e)}>
                       <IconTrash size={13} />
                     </button>
                   </div>
@@ -231,7 +210,7 @@ export default function CyclesPage() {
                           </span>
                         </div>
                         <button className="btn btn-ghost btn-sm" style={{ fontSize: 11, padding: '2px 8px' }}
-                          onClick={() => removeTaskFromCycle(cycle._id, t._id)}>
+                          onClick={() => assign('removeTask', cycle._id, t._id)}>
                           Remove
                         </button>
                       </div>
@@ -240,7 +219,7 @@ export default function CyclesPage() {
                     {/* Stats */}
                     {d && (
                       <div className="grid-2" style={{ marginTop: 16, gap: 10 }}>
-                        {[['Total', burndown.total], ['Done', burndown.done], ['Remaining', burndown.remaining], ['Progress', `${burndown.percent}%`]].map(([label, val]) => (
+                        {[['Total', progress.total], ['Done', progress.done], ['Remaining', progress.remaining], ['Progress', `${progress.percent}%`]].map(([label, val]) => (
                           <div key={label} style={{ background: 'var(--bg-secondary)', borderRadius: 8, padding: '10px 14px' }}>
                             <div className="text-xs text-muted">{label}</div>
                             <div style={{ fontWeight: 800, fontSize: 22 }}>{val}</div>
@@ -270,7 +249,7 @@ export default function CyclesPage() {
                   </div>
                   {expanded && (
                     <button className="btn btn-ghost btn-sm w-full" style={{ fontSize: 11, padding: '3px 0' }}
-                      onClick={() => addTaskToCycle(expanded, t._id)}>
+                      onClick={() => assign('addTask', expanded, t._id)}>
                       + Add to cycle
                     </button>
                   )}
@@ -283,7 +262,6 @@ export default function CyclesPage() {
       </div>
 
       {showModal && <NewCycleModal onClose={() => setShowModal(false)} onSave={createCycle} />}
-      {toast && <div className="toast">{toast}</div>}
     </div>
   );
 }

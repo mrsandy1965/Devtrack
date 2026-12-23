@@ -4,6 +4,6 @@ import { protect } from '../middleware/auth';
 
 const router = express.Router();
 
-router.get('/', protect, (req, res, next) => DashboardController.getDashboard(req, res, next));
+router.get('/', protect, DashboardController.getDashboard);
 
 export default router;

@@ -9,7 +9,7 @@ class CommentRepository extends BaseRepository<ICommentDocument> {
   findByTask(taskId: string): Promise<ICommentDocument[]> {
     return this.model.find({ taskId })
       .sort({ createdAt: 1 })
-      .populate('userId', 'name avatarUrl githubUsername') // authorId -> userId
+      .populate('userId', 'name avatarUrl githubUsername')
       .exec();
   }
 }

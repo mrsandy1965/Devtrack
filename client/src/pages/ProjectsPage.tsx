@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { projectsAPI } from '../api/services';
-import { IconPlus, IconBriefcase } from '../components/Icons';
+import Modal from '../components/Modal';
+import { IconPlus, IconBriefcase, IconTrash } from '../components/Icons';
+import { notify, notifyError } from '../utils/notify';
 
 const PROJECT_COLORS = [
   '#6c63ff', '#3b82f6', '#10b981', '#f59e0b',
@@ -40,23 +42,14 @@ function NewProjectModal({ onClose, onCreate }: { onClose: () => void; onCreate:
     try {
       await onCreate(form);
       onClose();
-    } catch (err: any) {
-      alert(err.response?.data?.message || 'Failed to create project');
-    } finally {
+    } catch (err) {
+      notifyError(err);
       setLoading(false);
     }
   };
 
   return (
-    <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" style={{ maxWidth: 480 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
-          <div style={{ width: 44, height: 44, borderRadius: 10, background: form.color + '22', border: `2px solid ${form.color}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <ProjectIcon icon={form.icon} color={form.color} size={22} />
-          </div>
-          <h2 className="modal-title" style={{ margin: 0 }}>New Project</h2>
-        </div>
-
+    <Modal title="New project" onClose={onClose}>
         <form onSubmit={handleSubmit} className="flex-col gap-16">
           <div className="form-group">
             <label className="form-label">Project Name</label>
@@ -74,7 +67,7 @@ function NewProjectModal({ onClose, onCreate }: { onClose: () => void; onCreate:
             <label className="form-label">Color</label>
             <div className="flex gap-8" style={{ flexWrap: 'wrap' }}>
               {PROJECT_COLORS.map((c) => (
-                <button key={c} type="button" onClick={() => setForm({ ...form, color: c })}
+                <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => setForm({ ...form, color: c })}
                   style={{ width: 28, height: 28, borderRadius: 6, background: c, border: form.color === c ? '3px solid white' : '2px solid transparent', cursor: 'pointer', flexShrink: 0 }} />
               ))}
             </div>
@@ -84,7 +77,7 @@ function NewProjectModal({ onClose, onCreate }: { onClose: () => void; onCreate:
             <label className="form-label">Icon</label>
             <div className="flex gap-8" style={{ flexWrap: 'wrap' }}>
               {PROJECT_ICONS.map((icon) => (
-                <button key={icon} type="button" onClick={() => setForm({ ...form, icon })}
+                <button key={icon} type="button" aria-label={`Icon ${icon}`} onClick={() => setForm({ ...form, icon })}
                   style={{ width: 36, height: 36, borderRadius: 8, background: form.icon === icon ? form.color + '33' : 'var(--bg-secondary)', border: form.icon === icon ? `2px solid ${form.color}` : '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
                   <ProjectIcon icon={icon} color={form.icon === icon ? form.color : 'var(--text-muted)'} size={16} />
                 </button>
@@ -99,12 +92,11 @@ function NewProjectModal({ onClose, onCreate }: { onClose: () => void; onCreate:
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
-export { ProjectIcon };
+const refreshSidebar = () => window.dispatchEvent(new Event('devtrack:projects'));
 
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<any[]>([]);
@@ -115,13 +107,24 @@ export default function ProjectsPage() {
   useEffect(() => {
     projectsAPI.getAll()
       .then((r) => setProjects(r.data.projects))
-      .catch(console.error)
+      .catch(notifyError)
       .finally(() => setLoading(false));
   }, []);
 
   const handleCreate = async (data: any) => {
     const res = await projectsAPI.create(data);
     setProjects((prev) => [res.data.project, ...prev]);
+    refreshSidebar();
+  };
+
+  const remove = async (project: any, action: 'archive' | 'delete') => {
+    if (action === 'delete' && !confirm(`Delete "${project.name}" and its ${project.stats?.total || 0} tasks? This can't be undone.`)) return;
+    try {
+      await projectsAPI[action](project._id);
+      setProjects((prev) => prev.filter((x) => x._id !== project._id));
+      refreshSidebar();
+      notify(action === 'archive' ? 'Project archived' : 'Project deleted');
+    } catch (err) { notifyError(err); }
   };
 
   if (loading) return <div className="loading-screen"><div className="loader" /></div>;
@@ -134,29 +137,29 @@ export default function ProjectsPage() {
           <p className="page-subtitle">{projects.length} active project{projects.length !== 1 ? 's' : ''}</p>
         </div>
         <button id="create-project-btn" className="btn btn-primary" onClick={() => setShowModal(true)}>
-          <IconPlus size={16} /> New Project
+          <IconPlus size={16} /> New project
         </button>
       </div>
 
       {projects.length === 0 ? (
         <div className="empty-state" style={{ marginTop: 80 }}>
           <div style={{ opacity: 0.4, marginBottom: 16 }}><IconBriefcase size={56} color="var(--text-muted)" /></div>
-          <div className="empty-state-text">No projects yet. Create your first one!</div>
+          <div className="empty-state-text">No projects yet. Create your first one.</div>
           <button className="btn btn-primary mt-16" onClick={() => setShowModal(true)}>
             <IconPlus size={16} /> Create Project
           </button>
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))', gap: 16 }}>
           {projects.map((project) => {
             const total  = project.stats?.total  || 0;
             const done   = project.stats?.done   || 0;
             const progress = total > 0 ? Math.round((done / total) * 100) : 0;
 
             return (
-              <div key={project._id} className="project-card"
+              <div key={project._id} className="project-card" role="link" tabIndex={0} style={{ cursor: 'pointer' }}
                 onClick={() => navigate(`/projects/${project._id}/board`)}
-                style={{ cursor: 'pointer' }}>
+                onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) navigate(`/projects/${project._id}/board`); }}>
                 {/* Header */}
                 <div className="flex gap-12" style={{ alignItems: 'center', marginBottom: 16 }}>
                   <div style={{ width: 42, height: 42, borderRadius: 10, background: project.color + '22', border: `1.5px solid ${project.color}44`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
@@ -196,6 +199,10 @@ export default function ProjectsPage() {
                     </div>
                   </div>
                 )}
+                <div className="flex gap-8 mt-16" onClick={(e) => e.stopPropagation()}>
+                  <button className="btn btn-ghost btn-sm" onClick={() => remove(project, 'archive')}>Archive</button>
+                  <button className="btn btn-ghost btn-sm" aria-label={`Delete ${project.name}`} onClick={() => remove(project, 'delete')}><IconTrash size={13} /></button>
+                </div>
               </div>
             );
           })}

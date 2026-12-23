@@ -7,51 +7,45 @@ class HabitLogRepository extends BaseRepository<IHabitLogDocument> {
     super(HabitLog);
   }
 
-  findByHabitAndDateRange(habitId: string, startDate: Date, endDate: Date): Promise<IHabitLogDocument[]> {
-    return this.model.find({
-      habitId,
-      logDate: { $gte: startDate, $lte: endDate },
-    }).sort({ logDate: 1 }).exec();
+  /** Creates the day's log, or returns created: false when it's already there. */
+  async logDay(data: { habitId: string; userId: string; day: string; source: string; commitCount: number }): Promise<{ created: boolean }> {
+    const { habitId, userId, day, source, commitCount } = data;
+    const res = await this.model.updateOne(
+      { habitId, day },
+      // A GitHub sync refreshes the day's commit count; a manual log never resets it.
+      source === 'github'
+        ? { $set: { commitCount }, $setOnInsert: { userId, source } }
+        : { $setOnInsert: { userId, source, commitCount } },
+      { upsert: true }
+    ).exec();
+    return { created: res.upsertedCount > 0 };
   }
 
-  findByUserAndDateRange(userId: string, startDate: Date, endDate: Date): Promise<IHabitLogDocument[]> {
-    return this.model.find({
-      userId,
-      logDate: { $gte: startDate, $lte: endDate },
-    }).populate('habitId', 'title type').exec();
+  async daysForHabit(habitId: string): Promise<string[]> {
+    // Repeat logs from the old version have no day.
+    const logs = await this.model.find({ habitId, day: { $exists: true } }).select('day').sort({ day: 1 }).lean().exec();
+    return logs.map((l) => l.day);
   }
 
-  countByUserInRange(userId: string, startDate: Date, endDate: Date): Promise<number> {
-    return this.model.countDocuments({
-      userId,
-      logDate: { $gte: startDate, $lte: endDate },
-    }).exec();
+  findByHabitSince(habitId: string, userId: string, day: string): Promise<IHabitLogDocument[]> {
+    return this.model.find({ habitId, userId, day: { $gte: day } }).sort({ day: 1 }).exec();
   }
 
-  async getHeatmapData(userId: string, days: number = 90): Promise<any[]> {
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - days);
+  recentByUser(userId: string, limit: number): Promise<IHabitLogDocument[]> {
+    return this.model.find({ userId }).sort({ day: -1 }).limit(limit).populate('habitId', 'title type').exec();
+  }
 
-    const oid = new mongoose.Types.ObjectId(userId);
+  /** Distinct active days, so three habits on one day still count as one day. */
+  async activeDaysSince(userId: string, day: string): Promise<number> {
+    return (await this.getHeatmapData(userId, day)).length;
+  }
 
+  getHeatmapData(userId: string, sinceDay: string): Promise<{ _id: string; count: number; commits: number }[]> {
     return this.model.aggregate([
-      {
-        $match: {
-          userId: oid,
-          logDate: { $gte: startDate },
-        },
-      },
-      {
-        $group: {
-          _id: {
-            $dateToString: { format: '%Y-%m-%d', date: '$logDate' },
-          },
-          count: { $sum: 1 },
-          commits: { $sum: '$commitCount' },
-        },
-      },
+      { $match: { userId: new mongoose.Types.ObjectId(String(userId)), day: { $gte: sinceDay } } },
+      { $group: { _id: '$day', count: { $sum: 1 }, commits: { $sum: '$commitCount' } } },
       { $sort: { _id: 1 } },
-    ]);
+    ]).exec();
   }
 }
 

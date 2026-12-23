@@ -7,7 +7,7 @@ const ActivityLogSchema = new Schema<IActivityLogDocument>(
   {
     entityType: {
       type: String,
-      enum: ['Task', 'Project', 'Cycle'], // Adjusted to match shared types
+      enum: ['Task', 'Project', 'Cycle'],
       required: true,
     },
     entityId:   { type: Schema.Types.ObjectId, required: true },
@@ -15,9 +15,6 @@ const ActivityLogSchema = new Schema<IActivityLogDocument>(
 
     action:     { type: String, required: true },
     metadata:   { type: Schema.Types.Mixed, default: {} },
-    
-    // Note: old schema had oldValue, newValue, message. 
-    // We consolidate them into metadata to strictly match the IActivityLog interface.
   },
   {
     timestamps: true,

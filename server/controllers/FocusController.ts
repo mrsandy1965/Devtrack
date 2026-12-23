@@ -1,36 +1,32 @@
-import { Request, Response } from 'express';
 import FocusService from '../services/FocusService';
 import asyncHandler from '../utils/asyncHandler';
 import Validator from '../utils/Validator';
 
 class FocusController {
-  startSession = asyncHandler(async (req: Request, res: Response) => {
-    Validator.assert(req.body, {
-      duration: [{ min: 1, max: 120 }],
+  startSession = asyncHandler(async (req, res) => {
+    const data = Validator.pick(req.body, {
+      duration: { type: 'number', min: 1, max: 120 },
+      habitId:  { type: 'objectId' },
+      notes:    { type: 'string', max: 2000 },
     });
-
-    const session = await FocusService.startSession((req.user as any)._id || req.user.id, req.body);
-    res.status(201).json({ success: true, session });
+    res.status(201).json({ success: true, session: await FocusService.startSession(req.userId, data) });
   });
 
-  endSession = asyncHandler(async (req: Request, res: Response) => {
-    const session = await FocusService.endSession(req.params.id, (req.user as any)._id || req.user.id);
-    res.status(200).json({ success: true, session });
+  endSession = asyncHandler(async (req, res) => {
+    res.json({ success: true, session: await FocusService.endSession(req.params.id, req.user) });
   });
 
-  getHistory = asyncHandler(async (req: Request, res: Response) => {
-    const sessions = await FocusService.getHistory((req.user as any)._id || req.user.id);
-    res.status(200).json({ success: true, sessions });
+  getHistory = asyncHandler(async (req, res) => {
+    res.json({ success: true, sessions: await FocusService.getHistory(req.userId) });
   });
 
-  getStats = asyncHandler(async (req: Request, res: Response) => {
-    const stats = await FocusService.getStats((req.user as any)._id || req.user.id);
-    res.status(200).json({ success: true, stats });
+  getStats = asyncHandler(async (req, res) => {
+    res.json({ success: true, stats: await FocusService.getStats(req.userId) });
   });
 
-  deleteSession = asyncHandler(async (req: Request, res: Response) => {
-    await FocusService.deleteSession(req.params.id);
-    res.status(200).json({ success: true, message: 'Session deleted' });
+  deleteSession = asyncHandler(async (req, res) => {
+    await FocusService.deleteSession(req.params.id, req.userId);
+    res.json({ success: true, message: 'Session deleted' });
   });
 }
 

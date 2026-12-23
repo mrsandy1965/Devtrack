@@ -1,9 +1,7 @@
 import mongoose, { Schema, Document } from 'mongoose';
 import { IFocusSession } from '../../shared/types';
 
-export interface IFocusSessionDocument extends Omit<IFocusSession, '_id'>, Document {
-  elapsedMinutes: number;
-}
+export interface IFocusSessionDocument extends Omit<IFocusSession, '_id'>, Document {}
 
 const focusSessionSchema = new Schema<IFocusSessionDocument>(
   {
@@ -22,6 +20,11 @@ const focusSessionSchema = new Schema<IFocusSessionDocument>(
       required: [true, 'Duration is required'],
       default: 25,
     },
+    // What counts towards stats: time really spent, capped at the plan.
+    actualMinutes: {
+      type: Number,
+      default: 0,
+    },
     startTime: {
       type: Date,
       default: Date.now,
@@ -38,18 +41,16 @@ const focusSessionSchema = new Schema<IFocusSessionDocument>(
       type: String,
       default: '',
       trim: true,
+      maxlength: 2000,
     },
     sessionDate: {
       type: Date,
       default: Date.now,
     },
   },
-  { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
+  { timestamps: true }
 );
 
-focusSessionSchema.virtual('elapsedMinutes').get(function (this: any) {
-  if (!this.endTime) return 0;
-  return Math.round((this.endTime - this.startTime) / 60000);
-});
+focusSessionSchema.index({ userId: 1, sessionDate: -1 });
 
 export default mongoose.model<IFocusSessionDocument>('FocusSession', focusSessionSchema);

@@ -1,70 +1,62 @@
 import ProjectRepository from '../repositories/ProjectRepository';
 import TaskRepository from '../repositories/TaskRepository';
+import CycleRepository from '../repositories/CycleRepository';
+import CommentRepository from '../repositories/CommentRepository';
 import ActivityRepository from '../repositories/ActivityRepository';
 import AppError from '../utils/AppError';
 import { IProjectDocument } from '../models/Project';
+import { IUserDocument } from '../models/User';
+import { requireRoom } from '../config/plans';
+
+const withTotal = (counts: Record<string, number> = {}) => ({
+  ...counts,
+  total: Object.values(counts).reduce((a, b) => a + b, 0),
+});
 
 class ProjectService {
-  async createProject(userId: string, data: Partial<IProjectDocument>): Promise<IProjectDocument> {
-    const project = await ProjectRepository.create({ ...data, userId } as Partial<IProjectDocument>);
-
-    await ActivityRepository.create({
-      entityType: 'Project',
-      entityId: project._id as any,
-      userId: userId as any,
-      action: 'created',
-      metadata: { message: `Created project "${project.name}"` },
-    });
-
+  async createProject(user: IUserDocument, data: Record<string, any>): Promise<IProjectDocument> {
+    const userId = String(user._id);
+    requireRoom(user, 'projects', await ProjectRepository.count({ userId, status: 'active' }));
+    const project = await ProjectRepository.create({ ...data, userId });
+    await ActivityRepository.log(userId, 'Project', project._id, 'created', `Created project "${project.name}"`);
     return project;
   }
 
   async getProjects(userId: string): Promise<any[]> {
-    const projects = await ProjectRepository.findByOwner(userId);
-
-    return Promise.all(
-      projects.map(async (p: any) => {
-        const stats = await TaskRepository.getStatusStats(p._id);
-        const total = Object.values(stats).reduce((a, b) => a + b, 0);
-        const done = stats['done'] || 0;
-        const progress = total > 0 ? Math.round((done / total) * 100) : 0;
-        return { ...p.toObject(), stats: { ...stats, total }, progress };
-      })
-    );
+    const [projects, counts] = await Promise.all([ProjectRepository.findActive(userId), TaskRepository.statusCounts(userId)]);
+    return projects.map((p) => ({ ...p.toObject(), stats: withTotal(counts[String(p._id)]) }));
   }
 
-  async getProject(projectId: string, userId: string): Promise<IProjectDocument> {
-    const project = await ProjectRepository.findById(projectId);
+  /** Throws 404 unless the project exists and is theirs. */
+  async getProject(id: string, userId: string): Promise<IProjectDocument> {
+    const project = await ProjectRepository.findOwned(id, userId);
     if (!project) throw new AppError('Project not found', 404);
-    if (project.userId.toString() !== userId.toString()) throw new AppError('Not authorized', 403);
     return project;
   }
 
-  async updateProject(projectId: string, userId: string, data: Partial<IProjectDocument>): Promise<IProjectDocument | null> {
-    const project = await this.getProject(projectId, userId);
-    const updated = await ProjectRepository.update(projectId, data);
-
-    if (updated) {
-      await ActivityRepository.create({
-        entityType: 'Project',
-        entityId: projectId as any,
-        userId: userId as any,
-        action: 'updated',
-        metadata: { message: `Updated project "${updated.name}"` },
-      });
-    }
-
-    return updated;
+  async getProjectWithStats(id: string, userId: string) {
+    const project = await this.getProject(id, userId);
+    const counts = await TaskRepository.statusCounts(userId, id);
+    return { project, stats: withTotal(counts[id]) };
   }
 
-  async archiveProject(projectId: string, userId: string): Promise<IProjectDocument | null> {
-    await this.getProject(projectId, userId); 
-    return ProjectRepository.archive(projectId);
+  async updateProject(id: string, userId: string, data: Record<string, any>): Promise<IProjectDocument> {
+    const project = await ProjectRepository.updateOwned(id, userId, { $set: data });
+    if (!project) throw new AppError('Project not found', 404);
+    await ActivityRepository.log(userId, 'Project', id, 'updated', `Updated project "${project.name}"`);
+    return project;
   }
 
-  async deleteProject(projectId: string, userId: string): Promise<void> {
-    await this.getProject(projectId, userId); 
-    await ProjectRepository.delete(projectId);
+  /** Deletes the project and everything in it. */
+  async deleteProject(id: string, userId: string): Promise<void> {
+    await this.getProject(id, userId);
+    const tasks = await TaskRepository.findByProject(id, userId);
+    const taskIds = tasks.map((t) => t._id);
+    await CommentRepository.deleteMany({ taskId: { $in: taskIds } });
+    await ActivityRepository.deleteMany({ userId, entityId: { $in: [...taskIds, id] } });
+    await TaskRepository.deleteMany({ projectId: id, userId });
+    await CycleRepository.deleteMany({ projectId: id, userId });
+    await ProjectRepository.deleteOwned(id, userId);
   }
 }
 

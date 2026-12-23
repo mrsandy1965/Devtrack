@@ -1,10 +1,23 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { tasksAPI } from '../api/services';
+import { notifyError } from '../utils/notify';
 
 interface CommandPaletteProps {
   onClose: () => void;
 }
+
+const QUICK_ACTIONS = [
+  { label: 'Dashboard',    path: '/dashboard',   icon: '⬡' },
+  { label: 'All projects', path: '/projects',    icon: '▤' },
+  { label: 'Habits',       path: '/habits',      icon: '◎' },
+  { label: 'Focus',        path: '/focus',       icon: '◷' },
+  { label: 'Applications', path: '/internships', icon: '◆' },
+  { label: 'GitHub',       path: '/github',      icon: '◉' },
+  { label: 'Settings',     path: '/settings',    icon: '◈' },
+];
+
+const boardOf = (task: any) => `/projects/${task.projectId?._id || task.projectId}/board`;
 
 export default function CommandPalette({ onClose }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
@@ -16,15 +29,18 @@ export default function CommandPalette({ onClose }: CommandPaletteProps) {
 
   useEffect(() => { inputRef.current?.focus(); }, []);
 
+  const searching = query.trim().length >= 2;
+  const paths = searching ? results.map(boardOf) : QUICK_ACTIONS.map((a) => a.path);
+
   useEffect(() => {
-    if (query.trim().length < 2) { setResults([]); return; }
+    if (query.trim().length < 2) return;
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
         const res = await tasksAPI.search(query.trim());
         setResults(res.data.results || []);
         setSelected(0);
-      } catch (err) { console.error(err); }
+      } catch (err) { notifyError(err); }
       finally { setLoading(false); }
     }, 250);
     return () => clearTimeout(timer);
@@ -32,22 +48,13 @@ export default function CommandPalette({ onClose }: CommandPaletteProps) {
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape')    { onClose(); return; }
-    if (e.key === 'ArrowDown') { setSelected((s) => Math.min(s + 1, results.length - 1)); e.preventDefault(); }
+    if (e.key === 'ArrowDown') { setSelected((s) => Math.min(s + 1, paths.length - 1)); e.preventDefault(); }
     if (e.key === 'ArrowUp')   { setSelected((s) => Math.max(s - 1, 0)); e.preventDefault(); }
-    if (e.key === 'Enter' && results[selected]) {
-      navigate(`/projects/${results[selected].projectId?._id || results[selected].projectId}/board`);
+    if (e.key === 'Enter' && paths[selected]) {
+      navigate(paths[selected]);
       onClose();
     }
   };
-
-  const QUICK_ACTIONS = [
-    { label: 'Go to Dashboard',    path: '/dashboard',   icon: '⬡' },
-    { label: 'All Projects',       path: '/projects',    icon: '▤' },
-    { label: 'Habits',             path: '/habits',      icon: '◎' },
-    { label: 'Focus Mode',         path: '/focus',       icon: '◷' },
-    { label: 'Internship Tracker', path: '/internships', icon: '◆' },
-    { label: 'GitHub Sync',        path: '/github',      icon: '◉' },
-  ];
 
   return (
     <div className="palette-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -59,7 +66,7 @@ export default function CommandPalette({ onClose }: CommandPaletteProps) {
             className="palette-input"
             placeholder="Search tasks, navigate…"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => { setQuery(e.target.value); setSelected(0); }}
             onKeyDown={handleKeyDown}
           />
           {loading && <div className="loader" style={{ width: 16, height: 16 }} />}
@@ -67,7 +74,7 @@ export default function CommandPalette({ onClose }: CommandPaletteProps) {
         </div>
 
         <div className="palette-body">
-          {query.trim().length >= 2 ? (
+          {searching ? (
             results.length > 0 ? (
               <>
                 <div className="palette-section-label">Tasks</div>
@@ -75,7 +82,7 @@ export default function CommandPalette({ onClose }: CommandPaletteProps) {
                   <div key={task._id}
                     className={`palette-item ${i === selected ? 'selected' : ''}`}
                     onClick={() => {
-                      navigate(`/projects/${task.projectId?._id || task.projectId}/board`);
+                      navigate(boardOf(task));
                       onClose();
                     }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

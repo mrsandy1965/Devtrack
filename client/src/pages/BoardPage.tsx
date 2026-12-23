@@ -1,23 +1,25 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
-  DndContext, closestCenter, PointerSensor, useSensor, useSensors, DragOverlay, DragStartEvent, DragEndEvent
+  DndContext, closestCorners, KeyboardSensor, PointerSensor, useDroppable, useSensor, useSensors, DragOverlay, DragStartEvent, DragEndEvent
 } from '@dnd-kit/core';
 import {
-  SortableContext, verticalListSortingStrategy, useSortable,
+  SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy, useSortable,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { projectsAPI, tasksAPI } from '../api/services';
-import { IconPlus, IconCheck } from '../components/Icons';
+import { IconPlus } from '../components/Icons';
 import TaskDetailPanel from '../components/TaskDetailPanel';
+import { isPast, showDay } from '../utils/dates';
+import { notifyError } from '../utils/notify';
 
 // ── Priority config ────────────────────────────────────────────────────────────
-const PRIORITY_CONFIG: Record<string, any> = {
-  urgent:      { color: 'var(--priority-urgent)',  label: 'Urgent',   dot: '🔴' },
-  high:        { color: 'var(--priority-high)',    label: 'High',     dot: '🟠' },
-  medium:      { color: 'var(--priority-medium)', label: 'Medium',   dot: '🟡' },
-  low:         { color: 'var(--priority-low)',     label: 'Low',      dot: '⚪' },
-  no_priority: { color: 'var(--text-muted)',       label: 'No priority', dot: '⬜' },
+const PRIORITY_COLOR: Record<string, string> = {
+  urgent:      'var(--priority-urgent)',
+  high:        'var(--priority-high)',
+  medium:      'var(--priority-medium)',
+  low:         'var(--priority-low)',
+  no_priority: 'var(--text-muted)',
 };
 
 const STATUS_CONFIG: Record<string, any> = {
@@ -33,14 +35,14 @@ const COLUMNS = ['backlog', 'todo', 'in_progress', 'in_review', 'done'];
 
 // ── Task Card ──────────────────────────────────────────────────────────────────
 function PriorityIcon({ priority, size = 14 }: { priority: string; size?: number }) {
-  const config = PRIORITY_CONFIG[priority] || PRIORITY_CONFIG.no_priority;
+  const color = PRIORITY_COLOR[priority] || PRIORITY_COLOR.no_priority;
   return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill={config.color}>
+    <svg width={size} height={size} viewBox="0 0 16 16" fill={color} role="img" aria-label={priority.replace('_', ' ')}>
       {priority === 'urgent'      && <path d="M8 1a1 1 0 0 1 1 1v6a1 1 0 0 1-2 0V2a1 1 0 0 1 1-1zm0 10a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/>}
       {priority === 'high'        && <path d="M2 12l6-8 6 8H2z"/>}
       {priority === 'medium'      && <rect x="2" y="6" width="12" height="4" rx="1"/>}
       {priority === 'low'         && <path d="M2 4l6 8 6-8H2z"/>}
-      {priority === 'no_priority' && <circle cx="8" cy="8" r="3" fill="none" stroke={config.color} strokeWidth="2"/>}
+      {priority === 'no_priority' && <circle cx="8" cy="8" r="3" fill="none" stroke={color} strokeWidth="2"/>}
     </svg>
   );
 }
@@ -53,7 +55,7 @@ function TaskCard({ task, onClick, isDragging }: { task: any; onClick: (task: an
     opacity: isDragging ? 0.4 : 1,
   };
 
-  const isOverdue = task.dueDate && new Date(task.dueDate) < new Date() && task.status !== 'done';
+  const isOverdue = task.dueDate && isPast(task.dueDate) && task.status !== 'done';
 
   return (
     <div ref={setNodeRef} style={style} {...attributes} {...listeners}
@@ -86,7 +88,7 @@ function TaskCard({ task, onClick, isDragging }: { task: any; onClick: (task: an
         </div>
         {task.dueDate && (
           <span style={{ fontSize: 10, color: isOverdue ? 'var(--danger)' : 'var(--text-muted)' }}>
-            {new Date(task.dueDate).toLocaleDateString('en', { month: 'short', day: 'numeric' })}
+            {showDay(task.dueDate)}
           </span>
         )}
       </div>
@@ -107,7 +109,7 @@ function QuickAdd({ projectId, status, onAdd }: { projectId: string; status: str
       onAdd(res.data.task);
       setTitle('');
       setOpen(false);
-    } catch (err) { console.error(err); }
+    } catch (err) { notifyError(err); }
   };
 
   if (!open) return (
@@ -135,6 +137,8 @@ function QuickAdd({ projectId, status, onAdd }: { projectId: string; status: str
 function BoardColumn({ status, tasks, projectId, onTaskClick, activeId, onAdd }: any) {
   const config = STATUS_CONFIG[status];
   const taskIds = tasks.map((t: any) => t._id);
+  // Makes the column itself a target, so a card can land in an empty one
+  const { setNodeRef } = useDroppable({ id: status });
 
   return (
     <div className="board-column">
@@ -147,7 +151,7 @@ function BoardColumn({ status, tasks, projectId, onTaskClick, activeId, onAdd }:
       </div>
 
       <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
-        <div className="board-column-body">
+        <div className="board-column-body" ref={setNodeRef}>
           {tasks.map((task: any) => (
             <TaskCard
               key={task._id}
@@ -173,7 +177,10 @@ export default function BoardPage() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [selectedTask, setSelectedTask] = useState<any>(null);
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
 
   const loadBoard = useCallback(async () => {
     if (!projectId) return;
@@ -186,7 +193,8 @@ export default function BoardPage() {
   }, [projectId]);
 
   useEffect(() => {
-    loadBoard().finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- set only once the requests return
+    loadBoard().catch(notifyError).finally(() => setLoading(false));
   }, [loadBoard]);
 
   const handleDragStart = ({ active }: DragStartEvent) => setActiveId(active.id as string);
@@ -195,31 +203,26 @@ export default function BoardPage() {
     setActiveId(null);
     if (!over || active.id === over.id) return;
 
-    // Find source and destination columns
-    let srcCol: string | undefined, destCol: string | undefined;
-    for (const [col, tasks] of Object.entries(board)) {
-      if (tasks.find((t) => t._id === active.id)) srcCol = col;
-      if (tasks.find((t) => t._id === over.id))   destCol = col;
+    const columnOf = (id: unknown) => Object.keys(board).find((col) => col === id || board[col].some((t) => t._id === id));
+    const from = columnOf(active.id);
+    const to = columnOf(over.id);
+    if (!from || !to) return;
+
+    const fromIndex = board[from].findIndex((t) => t._id === active.id);
+    const task = { ...board[from][fromIndex], status: to };
+    const target = board[to].filter((t) => t._id !== active.id);
+    const overIndex = board[to].findIndex((t) => t._id === over.id);
+    target.splice(overIndex < 0 ? target.length : overIndex, 0, task);
+
+    const previous = board;
+    setBoard({ ...board, [from]: board[from].filter((t) => t._id !== active.id), [to]: target });
+    try {
+      if (from !== to) await tasksAPI.update(task._id, { status: to });
+      await tasksAPI.reorder(target.map((t, orderIndex) => ({ id: t._id, orderIndex, status: to })));
+    } catch (err) {
+      setBoard(previous);
+      notifyError(err);
     }
-    if (!srcCol) return;
-    destCol = destCol || srcCol;
-
-    setBoard((prev) => {
-      const next = { ...prev };
-      const task = next[srcCol as string].find((t) => t._id === active.id);
-      next[srcCol as string] = next[srcCol as string].filter((t) => t._id !== active.id);
-
-      const destIdx = next[destCol as string].findIndex((t) => t._id === over.id);
-      const insertAt = destIdx >= 0 ? destIdx : next[destCol as string].length;
-      next[destCol as string] = [...next[destCol as string].slice(0, insertAt), { ...task, status: destCol }, ...next[destCol as string].slice(insertAt)];
-      return next;
-    });
-
-    // Persist to API
-    await tasksAPI.update(active.id as string, { status: destCol });
-    const updatedTasks = board[destCol as string];
-    const updates = updatedTasks.map((t, i) => ({ id: t._id, orderIndex: i, status: destCol }));
-    tasksAPI.reorder(updates).catch(console.error);
   };
 
   const handleTaskAdded = (task: any) => {
@@ -229,19 +232,20 @@ export default function BoardPage() {
     }));
   };
 
-  const handleTaskUpdated = (updated: any) => {
-    setBoard((prev) => {
-      const next: Record<string, any[]> = {};
-      for (const [col, tasks] of Object.entries(prev)) {
-        next[col] = tasks.filter((t) => t._id !== updated._id);
-      }
-      next[updated.status] = [...(next[updated.status] || []), updated];
-      return next;
-    });
-    setSelectedTask(null);
-  };
+  /** Swaps the task in place, or moves it to the end of its new column. */
+  const handleTaskUpdated = (updated: any) => setBoard((prev) => {
+    if (prev[updated.status]?.some((t) => t._id === updated._id)) {
+      return { ...prev, [updated.status]: prev[updated.status].map((t) => (t._id === updated._id ? updated : t)) };
+    }
+    const next = Object.fromEntries(Object.entries(prev).map(([col, tasks]) => [col, tasks.filter((t) => t._id !== updated._id)]));
+    return { ...next, [updated.status]: [...(next[updated.status] || []), updated] };
+  });
+
+  const handleTaskDeleted = (id: string) => setBoard((prev) =>
+    Object.fromEntries(Object.entries(prev).map(([col, tasks]) => [col, tasks.filter((t) => t._id !== id)])));
 
   if (loading) return <div className="loading-screen"><div className="loader" /></div>;
+  if (!project) return <div className="empty-state">This project isn't here any more.</div>;
 
   const activeTask = Object.values(board).flat().find((t) => t._id === activeId);
 
@@ -268,7 +272,7 @@ export default function BoardPage() {
 
       {/* Kanban Board */}
       <div className="board-container">
-        <DndContext sensors={sensors} collisionDetection={closestCenter}
+        <DndContext sensors={sensors} collisionDetection={closestCorners}
           onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
           {COLUMNS.map((status) => (
             <BoardColumn
@@ -293,6 +297,7 @@ export default function BoardPage() {
           taskId={selectedTask._id}
           onClose={() => setSelectedTask(null)}
           onUpdate={handleTaskUpdated}
+          onDelete={handleTaskDeleted}
         />
       )}
     </div>

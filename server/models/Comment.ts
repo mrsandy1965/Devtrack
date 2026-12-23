@@ -6,7 +6,7 @@ export interface ICommentDocument extends Omit<IComment, '_id'>, Document {}
 const CommentSchema = new Schema<ICommentDocument>(
   {
     taskId:   { type: Schema.Types.ObjectId, ref: 'Task', required: true },
-    userId:   { type: Schema.Types.ObjectId, ref: 'User', required: true }, // authorId -> userId
+    userId:   { type: Schema.Types.ObjectId, ref: 'User', required: true },
     content:  { type: String, required: true, maxlength: 5000 },
   },
   { timestamps: true }

@@ -1,50 +1,24 @@
 import mongoose, { Schema, Document } from 'mongoose';
-import { IHabit } from '../../shared/types';
+import { IHabit, HABIT_TYPES, HABIT_RECURRENCE } from '../../shared/types';
 
-export interface IHabitDocument extends Omit<IHabit, '_id'>, Document {
-  completionRate: number;
-}
-
-const trackableFields = {
-  title: {
-    type: String,
-    required: [true, 'Title is required'],
-    trim: true,
-  },
-  isActive: {
-    type: Boolean,
-    default: true,
-  },
-};
+export interface IHabitDocument extends Omit<IHabit, '_id'>, Document {}
 
 const habitSchema = new Schema<IHabitDocument>(
   {
-    ...trackableFields,
-    userId: {
-      type: Schema.Types.ObjectId,
-      ref: 'User',
-      required: true,
-    },
-    type: {
-      type: String,
-      enum: ['dsa', 'project', 'learning', 'other'],
-      default: 'other',
-    },
-    recurrence: {
-      type: String,
-      enum: ['daily', 'weekly'],
-      default: 'daily',
-    },
-    currentStreak: { type: Number, default: 0 },
-    longestStreak: { type: Number, default: 0 },
+    title:        { type: String, required: [true, 'Title is required'], trim: true, maxlength: 120 },
+    userId:       { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    type:         { type: String, enum: HABIT_TYPES, default: 'other' },
+    recurrence:   { type: String, enum: HABIT_RECURRENCE, default: 'daily' },
+    githubLinked: { type: Boolean, default: false },
+    isActive:     { type: Boolean, default: true },
+    // Derived from the habit's logs by HabitService.refreshStats.
+    currentStreak:    { type: Number, default: 0 },
+    longestStreak:    { type: Number, default: 0 },
     totalCompletions: { type: Number, default: 0 },
-    targetDaysPerWeek: { type: Number, default: 1 },
   },
-  { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
+  { timestamps: true }
 );
 
-habitSchema.virtual('completionRate').get(function (this: any) {
-  return this._completionRate || 0;
-});
+habitSchema.index({ userId: 1, isActive: 1 });
 
 export default mongoose.model<IHabitDocument>('Habit', habitSchema);

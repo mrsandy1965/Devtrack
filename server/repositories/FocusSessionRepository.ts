@@ -7,21 +7,15 @@ class FocusSessionRepository extends BaseRepository<IFocusSessionDocument> {
     super(FocusSession);
   }
 
-  findByDateRange(userId: string, startDate: Date, endDate: Date): Promise<IFocusSessionDocument[]> {
-    return this.model.find({
-      userId,
-      sessionDate: { $gte: startDate, $lte: endDate },
-    })
-      .populate('habitId', 'title')
-      .sort({ sessionDate: -1 })
-      .exec();
+  history(userId: string, limit: number): Promise<IFocusSessionDocument[]> {
+    return this.model.find({ userId }).sort({ sessionDate: -1 }).limit(limit).populate('habitId', 'title').exec();
   }
 
   async getTotalFocusTime(userId: string, days: number = 7): Promise<{ totalMinutes: number; sessionCount: number }> {
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
 
-    const oid = new mongoose.Types.ObjectId(userId);
+    const oid = new mongoose.Types.ObjectId(String(userId));
 
     const result = await this.model.aggregate([
       {
@@ -34,17 +28,13 @@ class FocusSessionRepository extends BaseRepository<IFocusSessionDocument> {
       {
         $group: {
           _id: null,
-          totalMinutes: { $sum: '$duration' },
+          totalMinutes: { $sum: '$actualMinutes' },
           sessionCount: { $sum: 1 },
         },
       },
     ]);
 
     return result[0] || { totalMinutes: 0, sessionCount: 0 };
-  }
-
-  getActiveSessions(userId: string): Promise<IFocusSessionDocument[]> {
-    return this.model.find({ userId, completed: false }).sort({ startTime: -1 }).exec();
   }
 }
 
