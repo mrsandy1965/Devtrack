@@ -3,6 +3,8 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { projectsAPI, tasksAPI } from '../api/services';
 import { IconPlus, IconTrash } from '../components/Icons';
 import TaskDetailPanel from '../components/TaskDetailPanel';
+import { isPast, showDay } from '../utils/dates';
+import { notifyError } from '../utils/notify';
 
 const STATUSES   = ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled'];
 const PRIORITIES = ['urgent', 'high', 'medium', 'low', 'no_priority'];
@@ -58,38 +60,45 @@ export default function IssuesPage() {
     setTasks(tasksRes.data.tasks);
   }, [projectId, filterStatus, filterPriority]);
 
-  useEffect(() => { load().finally(() => setLoading(false)); }, [load]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- set only once the requests return
+  useEffect(() => { load().catch(notifyError).finally(() => setLoading(false)); }, [load]);
 
   // ── Quick create ────────────────────────────────────────────────────────────
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || !projectId) return;
-    const res = await tasksAPI.create(projectId, { title: newTitle.trim() });
-    setTasks((prev) => [res.data.task, ...prev]);
-    setNewTitle('');
-    setShowCreate(false);
+    try {
+      await tasksAPI.create(projectId, { title: newTitle.trim() });
+      await load();
+      setNewTitle('');
+      setShowCreate(false);
+    } catch (err) { notifyError(err); }
   };
 
   // ── Bulk ops ────────────────────────────────────────────────────────────────
   const toggleSelect = (id: string) => {
     setSelected((prev) => {
       const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
+      if (!next.delete(id)) next.add(id);
       return next;
     });
   };
 
   const bulkStatusChange = async (status: string) => {
-    await Promise.all([...selected].map((id) => tasksAPI.update(id, { status })));
-    await load();
-    setSelected(new Set());
+    try {
+      await Promise.all([...selected].map((id) => tasksAPI.update(id, { status })));
+      setSelected(new Set());
+    } catch (err) { notifyError(err); }
+    await load().catch(notifyError);
   };
 
   const bulkDelete = async () => {
     if (!confirm(`Delete ${selected.size} task(s)?`)) return;
-    await Promise.all([...selected].map((id) => tasksAPI.delete(id)));
-    setTasks((prev) => prev.filter((t) => !selected.has(t._id)));
-    setSelected(new Set());
+    try {
+      await Promise.all([...selected].map((id) => tasksAPI.delete(id)));
+      setSelected(new Set());
+    } catch (err) { notifyError(err); }
+    await load().catch(notifyError);
   };
 
   // ── Grouping ─────────────────────────────────────────────────────────────────
@@ -135,12 +144,12 @@ export default function IssuesPage() {
 
       {/* Toolbar */}
       <div className="flex gap-10" style={{ marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
-        <select className="form-select" style={{ width: 'auto', padding: '6px 10px', fontSize: 13 }}
+        <select className="form-select" aria-label="Status" style={{ width: 'auto', padding: '6px 10px', fontSize: 13 }}
           value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
           <option value="">All Statuses</option>
           {STATUSES.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
         </select>
-        <select className="form-select" style={{ width: 'auto', padding: '6px 10px', fontSize: 13 }}
+        <select className="form-select" aria-label="Priority" style={{ width: 'auto', padding: '6px 10px', fontSize: 13 }}
           value={filterPriority} onChange={(e) => setFilterPriority(e.target.value)}>
           <option value="">All Priorities</option>
           {PRIORITIES.map((p) => <option key={p} value={p}>{p.replace('_', ' ')}</option>)}
@@ -209,10 +218,10 @@ export default function IssuesPage() {
 
           <div className="issues-table">
             {groupTasks.map((task: any) => {
-              const isOverdue = task.dueDate && new Date(task.dueDate) < new Date() && task.status !== 'done';
+              const isOverdue = task.dueDate && isPast(task.dueDate) && task.status !== 'done';
               return (
                 <div key={task._id} className={`issue-row ${selected.has(task._id) ? 'selected' : ''}`}>
-                  <input type="checkbox" checked={selected.has(task._id)}
+                  <input type="checkbox" checked={selected.has(task._id)} aria-label={`Select ${task.title}`}
                     onChange={() => toggleSelect(task._id)}
                     onClick={(e) => e.stopPropagation()}
                     style={{ flexShrink: 0 }} />
@@ -235,7 +244,7 @@ export default function IssuesPage() {
                   {groupBy !== 'status' && <StatusPill s={task.status} />}
                   {task.dueDate && (
                     <span style={{ fontSize: 11, color: isOverdue ? 'var(--danger)' : 'var(--text-muted)', flexShrink: 0 }}>
-                      {new Date(task.dueDate).toLocaleDateString('en', { month: 'short', day: 'numeric' })}
+                      {showDay(task.dueDate)}
                     </span>
                   )}
                   {task.estimate > 0 && (
@@ -262,7 +271,7 @@ export default function IssuesPage() {
 
       {detailTaskId && (
         <TaskDetailPanel taskId={detailTaskId} onClose={() => setDetailTaskId(null)}
-          onUpdate={() => { setDetailTaskId(null); load(); }} />
+          onUpdate={() => load().catch(notifyError)} onDelete={() => load().catch(notifyError)} />
       )}
     </div>
   );

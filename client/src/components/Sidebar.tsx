@@ -4,37 +4,20 @@ import { useAuth } from '../context/AuthContext';
 import { projectsAPI } from '../api/services';
 import {
   IconDashboard, IconFlame, IconBriefcase,
-  IconTimer, IconGithub, IconLogout, IconPlus,
+  IconTimer, IconGithub, IconLogout, IconPlus, IconTool,
 } from './Icons';
 
 const MAIN_NAV = [
   { path: '/dashboard',   Icon: IconDashboard,  label: 'Dashboard' },
   { path: '/habits',      Icon: IconFlame,       label: 'Habits' },
-  { path: '/internships', Icon: IconBriefcase,   label: 'Internships' },
-  { path: '/focus',       Icon: IconTimer,       label: 'Focus Mode' },
-  { path: '/github',      Icon: IconGithub,      label: 'GitHub Sync' },
+  { path: '/internships', Icon: IconBriefcase,   label: 'Applications' },
+  { path: '/focus',       Icon: IconTimer,       label: 'Focus' },
+  { path: '/github',      Icon: IconGithub,      label: 'GitHub' },
+  { path: '/settings',    Icon: IconTool,        label: 'Settings' },
 ];
 
 function DevTrackLogo() {
-  return (
-    <svg width="130" height="28" viewBox="0 0 130 28" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <rect x="0" y="6" width="16" height="16" rx="3" fill="url(#logoGrad2)" />
-      <path d="M4 14 L8 10 L12 14 L8 18 Z" fill="white" opacity="0.9" />
-      <defs>
-        <linearGradient id="logoGrad2" x1="0" y1="0" x2="16" y2="16" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#6c63ff" />
-          <stop offset="1" stopColor="#8b85ff" />
-        </linearGradient>
-      </defs>
-      <text x="22" y="20" fontFamily="Inter, sans-serif" fontWeight="800" fontSize="15" fill="url(#textGrad2)">DevTrack</text>
-      <defs>
-        <linearGradient id="textGrad2" x1="22" y1="0" x2="130" y2="0" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#8b85ff" />
-          <stop offset="1" stopColor="#6c63ff" />
-        </linearGradient>
-      </defs>
-    </svg>
-  );
+  return <span className="brand"><img src="/favicon.svg" alt="" width={18} height={18} /> DevTrack</span>;
 }
 
 interface SidebarProps {
@@ -46,19 +29,25 @@ export default function Sidebar({ onOpenPalette }: SidebarProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const [projects, setProjects] = useState<any[]>([]);
+  const [open, setOpen] = useState(false); // small screens only
 
   useEffect(() => {
-    if (user) {
-      projectsAPI.getAll()
-        .then((r) => setProjects(r.data.projects.slice(0, 8)))
-        .catch(() => {});
-    }
-  }, [user]);
+    const load = () => { projectsAPI.getAll().then((r) => setProjects(r.data.projects.slice(0, 8))).catch(() => {}); };
+    load();
+    window.addEventListener('devtrack:projects', load);
+    return () => window.removeEventListener('devtrack:projects', load);
+  }, []);
 
   const handleLogout = () => { logout(); navigate('/login'); };
 
   return (
-    <aside className="sidebar">
+    <>
+    <header className="mobile-bar">
+      <button className="btn btn-ghost btn-sm" aria-expanded={open} onClick={() => setOpen(!open)}>Menu</button>
+      <DevTrackLogo />
+    </header>
+    {open && <div className="sidebar-scrim" onClick={() => setOpen(false)} />}
+    <aside className={`sidebar ${open ? 'open' : ''}`} onClick={(e) => { if ((e.target as HTMLElement).closest('a, button')) setOpen(false); }}>
       <div className="sidebar-logo">
         <DevTrackLogo />
         <span style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginTop: 4 }}>
@@ -95,15 +84,15 @@ export default function Sidebar({ onOpenPalette }: SidebarProps) {
               Projects
             </span>
             <button onClick={() => navigate('/projects')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: '2px 4px', borderRadius: 4 }}
-              title="New project">
+              aria-label="New project">
               <IconPlus size={13} />
             </button>
           </div>
 
           {/* All projects link */}
-          <NavLink to="/projects" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+          <NavLink to="/projects" end className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
             <span style={{ fontSize: 16 }}>▤</span>
-            All Projects
+            All projects
           </NavLink>
 
           {/* Individual project links */}
@@ -154,7 +143,7 @@ export default function Sidebar({ onOpenPalette }: SidebarProps) {
                 <span style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {user.name}
                 </span>
-                <span className="text-xs text-muted">Score: {user.careerScore || 0}</span>
+                <span className="text-xs text-muted">{user.billing.enabled ? (user.plan === 'pro' ? 'Pro' : 'Free plan') : `Score ${user.careerScore}`}</span>
               </div>
             </div>
             <button className="btn btn-ghost btn-sm w-full" onClick={handleLogout}
@@ -166,5 +155,6 @@ export default function Sidebar({ onOpenPalette }: SidebarProps) {
         )}
       </div>
     </aside>
+    </>
   );
 }

@@ -1,34 +1,27 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { dashboardAPI } from '../api/services';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer,
 } from 'recharts';
+import Heatmap from '../components/Heatmap';
 import { IconFlame, IconBriefcase, IconTimer, IconStar, IconCheck, IconCode } from '../components/Icons';
+import { isPast, showDay } from '../utils/dates';
+import { notifyError } from '../utils/notify';
 
-interface ScoreRingProps {
-  score: number;
-}
+const FUNNEL = ['Applied', 'OA', 'Interview', 'Offer'];
 
-function ScoreRing({ score }: ScoreRingProps) {
+function ScoreRing({ score }: { score: number }) {
   const r = 70;
   const circ = 2 * Math.PI * r;
-  const offset = circ - (score / 100) * circ;
 
   return (
-    <div className="score-ring-container flex-col gap-16" style={{ width: '100%' }}>
+    <div className="score-ring-container">
       <div className="score-ring">
         <svg width="160" height="160" viewBox="0 0 160 160">
           <circle cx="80" cy="80" r={r} stroke="var(--bg-card)" strokeWidth="12" fill="none" />
-          <circle
-            cx="80" cy="80" r={r}
-            stroke="url(#scoreGrad)"
-            strokeWidth="12"
-            fill="none"
-            strokeDasharray={circ}
-            strokeDashoffset={offset}
-            strokeLinecap="round"
-            style={{ transition: 'stroke-dashoffset 1s ease' }}
-          />
+          <circle cx="80" cy="80" r={r} stroke="url(#scoreGrad)" strokeWidth="12" fill="none" strokeLinecap="round"
+            strokeDasharray={circ} strokeDashoffset={circ - (score / 100) * circ} style={{ transition: 'stroke-dashoffset 1s ease' }} />
           <defs>
             <linearGradient id="scoreGrad" x1="0%" y1="0%" x2="100%" y2="0%">
               <stop offset="0%" stopColor="#6c63ff" />
@@ -45,96 +38,45 @@ function ScoreRing({ score }: ScoreRingProps) {
   );
 }
 
-interface StatCardProps {
-  Icon: React.ElementType;
-  label: string;
-  value: string | number;
-  sub?: string;
-  color?: string;
-}
+interface StatCardProps { Icon: React.ElementType; label: string; value: string | number; sub: string; color?: string }
 
 function StatCard({ Icon, label, value, sub, color = 'var(--accent-light)' }: StatCardProps) {
   return (
     <div className="card flex-col gap-8">
-      <div style={{ width: 36, height: 36, borderRadius: 8, background: 'var(--accent-glow)', border: '1px solid var(--border-accent)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Icon size={18} color={color} />
-      </div>
+      <div className="stat-icon"><Icon size={18} color={color} /></div>
       <div className="card-title">{label}</div>
       <div className="card-value" style={{ color }}>{value}</div>
-      {sub && <div className="text-xs text-muted">{sub}</div>}
+      <div className="text-xs text-muted">{sub}</div>
     </div>
   );
 }
 
-interface HeatmapCell {
-  key: string;
-  count: number;
-  level: number;
-}
-
-function HeatmapGrid({ data }: { data: any[] }) {
-  const days = 91; // 13 weeks
-  const today = new Date();
-  const cells: HeatmapCell[] = [];
-
-  const countMap: Record<string, number> = {};
-  (data || []).forEach((d) => { countMap[d._id] = d.count; });
-
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(d.getDate() - i);
-    const key = d.toISOString().split('T')[0];
-    const count = countMap[key] || 0;
-    const level = count === 0 ? 0 : count === 1 ? 1 : count <= 3 ? 2 : count <= 5 ? 3 : 4;
-    cells.push({ key, count, level });
-  }
-
+function FollowUps({ apps }: { apps: any[] }) {
   return (
     <div className="card mt-16">
-      <div className="card-title">Coding Activity (Last 13 Weeks)</div>
-      <div className="heatmap-grid mt-16">
-        {cells.map((c) => (
-          <div
-            key={c.key}
-            className={`heatmap-cell level-${c.level}`}
-            title={`${c.key}: ${c.count} log(s)`}
-          />
-        ))}
-      </div>
+      <div className="card-title mb-16">Follow up today ({apps.length})</div>
+      {apps.map((a) => (
+        <Link key={a._id} to="/internships" className="list-row">
+          <span><strong>{a.companyName}</strong> · {a.nextAction || 'Follow up'}</span>
+          <span className={isPast(a.nextActionAt) ? 'text-danger' : 'text-muted'}>
+            {isPast(a.nextActionAt) ? `Was due ${showDay(a.nextActionAt)}` : 'Today'}
+          </span>
+        </Link>
+      ))}
     </div>
   );
 }
 
 export default function DashboardPage() {
   const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    dashboardAPI.get()
-      .then((res) => setData(res.data.data))
-      .catch(console.error)
-      .finally(() => setLoading(false));
+    dashboardAPI.get().then((res) => setData(res.data.data)).catch(notifyError);
   }, []);
 
-  if (loading) {
-    return (
-      <div className="loading-screen">
-        <div className="flex-col flex-center gap-16">
-          <div className="loader" />
-          <span className="text-muted">Loading your career data...</span>
-        </div>
-      </div>
-    );
-  }
-
-  const funnelData = data?.internships
-    ? [
-        { name: 'Applied', value: data.internships.Applied || 0, fill: '#3b82f6' },
-        { name: 'OA', value: data.internships.OA || 0, fill: '#f59e0b' },
-        { name: 'Interview', value: data.internships.Interview || 0, fill: '#8b5cf6' },
-        { name: 'Offer', value: data.internships.Offer || 0, fill: '#10b981' },
-      ]
-    : [];
+  if (!data) return <div className="loading-screen"><div className="loader" /></div>;
+  const { habits, internships, focus, followUps, heatmap, recentActivity } = data;
+  const isNew = habits.total === 0 && internships.total === 0;
 
   return (
     <div className="fade-in">
@@ -145,50 +87,62 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: 24, alignItems: 'start' }}>
-        <ScoreRing score={data?.careerScore || 0} />
+      {isNew && (
+        <div className="card mb-24">
+          <div className="card-title">Start here</div>
+          <p className="text-sm text-secondary mb-16">Add one habit you want to keep and one application you're waiting on. Everything on this page grows from those two.</p>
+          <div className="flex gap-12 wrap">
+            <Link to="/habits" className="btn btn-primary btn-sm">Add a habit</Link>
+            <Link to="/internships" className="btn btn-ghost btn-sm">Add an application</Link>
+            <Link to="/github" className="btn btn-ghost btn-sm">Connect GitHub</Link>
+          </div>
+        </div>
+      )}
 
+      <div className="dashboard-top">
+        <ScoreRing score={data.careerScore} />
         <div className="grid-3">
-          <StatCard Icon={IconFlame}     label="Top Streak"   value={`${data?.habits?.topStreak || 0}d`}        sub="Current best"                                         color="var(--warning)" />
-          <StatCard Icon={IconCode}      label="Habits Active" value={data?.habits?.total || 0}                  sub="Tracked habits" />
-          <StatCard Icon={IconBriefcase} label="Applications"  value={data?.internships?.total || 0}             sub={`Offer rate: ${data?.internships?.offerRate || 0}%`}  color="var(--success)" />
-          <StatCard Icon={IconTimer}     label="Focus (7d)"    value={`${data?.focus?.totalMinutes || 0}m`}      sub={`${data?.focus?.sessionCount || 0} sessions`}          color="var(--info)" />
-          <StatCard Icon={IconStar}      label="Interviews"    value={data?.internships?.Interview || 0}         sub="Cleared OA"                                           color="var(--accent-light)" />
-          <StatCard Icon={IconCheck}     label="Offers"        value={data?.internships?.Offer || 0}             sub="Accepted offers"                                      color="var(--success)" />
+          <StatCard Icon={IconFlame} label="Top streak" value={habits.topStreak} sub="In a row, right now" color="var(--warning)" />
+          <StatCard Icon={IconCode} label="Habits" value={habits.total} sub="Active" />
+          <StatCard Icon={IconBriefcase} label="Applications" value={internships.total} sub={`Offer rate ${internships.offerRate}%`} color="var(--success)" />
+          <StatCard Icon={IconTimer} label="Focus" value={`${focus.totalMinutes}m`} sub={`${focus.sessionCount} sessions in 7 days`} color="var(--info)" />
+          <StatCard Icon={IconStar} label="Interviewing" value={internships.Interview} sub={`Interview rate ${internships.interviewRate}%`} />
+          <StatCard Icon={IconCheck} label="Offers" value={internships.Offer} sub="Received" color="var(--success)" />
         </div>
       </div>
 
-      <HeatmapGrid data={data?.heatmap || []} />
+      {followUps.length > 0 && <FollowUps apps={followUps} />}
 
-      {funnelData.length > 0 && (
+      <div className="card mt-16">
+        <div className="card-title">Activity, last 13 weeks</div>
+        <Heatmap days={heatmap} unit="log" />
+      </div>
+
+      {internships.total > 0 && (
         <div className="card mt-16">
-          <div className="card-title mb-16">Internship Funnel</div>
+          <div className="card-title mb-16">Where your applications are</div>
           <ResponsiveContainer width="100%" height={200}>
-            <BarChart data={funnelData} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
+            <BarChart data={FUNNEL.map((name) => ({ name, value: internships[name] }))} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
               <XAxis dataKey="name" tick={{ fill: 'var(--text-muted)', fontSize: 12 }} axisLine={false} />
-              <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 12 }} axisLine={false} />
-              <Tooltip
-                contentStyle={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 13 }}
-                cursor={{ fill: 'rgba(255,255,255,0.03)' }}
-              />
-              <Bar dataKey="value" radius={[6, 6, 0, 0]} fill="var(--accent)" />
+              <YAxis allowDecimals={false} tick={{ fill: 'var(--text-muted)', fontSize: 12 }} axisLine={false} />
+              <Tooltip cursor={{ fill: 'rgba(255,255,255,0.03)' }}
+                contentStyle={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 13 }} />
+              <Bar dataKey="value" name="Applications" radius={[6, 6, 0, 0]} fill="var(--accent)" maxBarSize={80} />
             </BarChart>
           </ResponsiveContainer>
         </div>
       )}
 
-      {(data?.recentActivity?.length || 0) > 0 && (
+      {recentActivity.length > 0 && (
         <div className="card mt-16">
-          <div className="card-title mb-16">Recent Activity</div>
-          <div className="flex-col gap-8">
-            {data.recentActivity.map((log: any) => (
-              <div key={log._id} className="flex-between text-sm" style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
-                <span>{log.habitId?.title || 'Habit log'}</span>
-                <span className="text-muted">{new Date(log.logDate).toLocaleDateString()}</span>
-              </div>
-            ))}
-          </div>
+          <div className="card-title mb-16">Recent activity</div>
+          {recentActivity.map((log: any) => (
+            <div key={log._id} className="list-row">
+              <span>{log.habitId?.title || 'Habit'}{log.commitCount > 0 && ` · ${log.commitCount} commits`}</span>
+              <span className="text-muted">{showDay(log.day)}</span>
+            </div>
+          ))}
         </div>
       )}
     </div>

@@ -1,22 +1,33 @@
-import React, { useEffect, useState } from 'react';
+import { lazy, ReactNode, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import Sidebar from './components/Sidebar';
 import CommandPalette from './components/CommandPalette';
-import LoginPage from './pages/LoginPage';
-import RegisterPage from './pages/RegisterPage';
-import DashboardPage from './pages/DashboardPage';
-import HabitsPage from './pages/HabitsPage';
-import InternshipsPage from './pages/InternshipsPage';
-import FocusPage from './pages/FocusPage';
-import GitHubPage from './pages/GitHubPage';
-import ProjectsPage from './pages/ProjectsPage';
-import BoardPage from './pages/BoardPage';
-import IssuesPage from './pages/IssuesPage';
-import CyclesPage from './pages/CyclesPage';
-import './index.css';
+import ErrorBoundary from './components/ErrorBoundary';
+import Sidebar from './components/Sidebar';
+import Toaster from './components/Toaster';
+import LandingPage from './pages/LandingPage';
 
-function AppShell({ children }: { children: React.ReactNode }) {
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/RegisterPage'));
+const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
+const VerifyEmailPage = lazy(() => import('./pages/VerifyEmailPage'));
+const LegalPage = lazy(() => import('./pages/LegalPage'));
+const PublicProfilePage = lazy(() => import('./pages/PublicProfilePage'));
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const HabitsPage = lazy(() => import('./pages/HabitsPage'));
+const InternshipsPage = lazy(() => import('./pages/InternshipsPage'));
+const FocusPage = lazy(() => import('./pages/FocusPage'));
+const GitHubPage = lazy(() => import('./pages/GitHubPage'));
+const ProjectsPage = lazy(() => import('./pages/ProjectsPage'));
+const BoardPage = lazy(() => import('./pages/BoardPage'));
+const IssuesPage = lazy(() => import('./pages/IssuesPage'));
+const CyclesPage = lazy(() => import('./pages/CyclesPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+
+const Loading = () => <div className="loading-screen"><div className="loader" /></div>;
+
+function AppShell({ children }: { children: ReactNode }) {
   const [showPalette, setShowPalette] = useState(false);
 
   useEffect(() => {
@@ -33,50 +44,69 @@ function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="app-layout">
       <Sidebar onOpenPalette={() => setShowPalette(true)} />
-      <main className="main-content">{children}</main>
+      <main className="main-content"><Suspense fallback={<Loading />}>{children}</Suspense></main>
       {showPalette && <CommandPalette onClose={() => setShowPalette(false)} />}
     </div>
   );
 }
 
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
-  if (loading) return <div className="loading-screen"><div className="loader" /></div>;
+function Private({ children }: { children: ReactNode }) {
+  const { user, loading, offline } = useAuth();
+  if (loading) return <Loading />;
+  if (offline) return (
+    <div className="loading-screen">
+      <div className="empty-state">
+        <div className="empty-state-text">Can't reach the server right now. You're still signed in.</div>
+        <button className="btn btn-primary" onClick={() => window.location.reload()}>Try again</button>
+      </div>
+    </div>
+  );
   if (!user) return <Navigate to="/login" replace />;
   return <AppShell>{children}</AppShell>;
 }
 
-function PublicRoute({ children }: { children: React.ReactNode }) {
+/** Pages for signed-out visitors: anyone signed in goes straight to the app. */
+function Guest({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
-  if (loading) return <div className="loading-screen"><div className="loader" /></div>;
-  if (user) return <Navigate to="/projects" replace />;
-  return <>{children}</>;
+  if (loading) return <Loading />;
+  return user ? <Navigate to="/dashboard" replace /> : children;
 }
 
 export default function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login"    element={<PublicRoute><LoginPage /></PublicRoute>} />
-          <Route path="/register" element={<PublicRoute><RegisterPage /></PublicRoute>} />
+    <ErrorBoundary>
+      <AuthProvider>
+        <BrowserRouter>
+          <Suspense fallback={<Loading />}>
+            <Routes>
+              <Route path="/" element={<Guest><LandingPage /></Guest>} />
+              <Route path="/login" element={<Guest><LoginPage /></Guest>} />
+              <Route path="/register" element={<Guest><RegisterPage /></Guest>} />
+              <Route path="/forgot-password" element={<Guest><ForgotPasswordPage /></Guest>} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
+              <Route path="/verify-email" element={<VerifyEmailPage />} />
+              <Route path="/terms" element={<LegalPage page="terms" />} />
+              <Route path="/privacy" element={<LegalPage page="privacy" />} />
+              <Route path="/refunds" element={<LegalPage page="refunds" />} />
+              <Route path="/u/:slug" element={<PublicProfilePage />} />
 
-          {/* App pages */}
-          <Route path="/dashboard"    element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
-          <Route path="/habits"       element={<ProtectedRoute><HabitsPage /></ProtectedRoute>} />
-          <Route path="/internships"  element={<ProtectedRoute><InternshipsPage /></ProtectedRoute>} />
-          <Route path="/focus"        element={<ProtectedRoute><FocusPage /></ProtectedRoute>} />
-          <Route path="/github"       element={<ProtectedRoute><GitHubPage /></ProtectedRoute>} />
+              <Route path="/dashboard" element={<Private><DashboardPage /></Private>} />
+              <Route path="/habits" element={<Private><HabitsPage /></Private>} />
+              <Route path="/internships" element={<Private><InternshipsPage /></Private>} />
+              <Route path="/focus" element={<Private><FocusPage /></Private>} />
+              <Route path="/github" element={<Private><GitHubPage /></Private>} />
+              <Route path="/projects" element={<Private><ProjectsPage /></Private>} />
+              <Route path="/projects/:id/board" element={<Private><BoardPage /></Private>} />
+              <Route path="/projects/:id/issues" element={<Private><IssuesPage /></Private>} />
+              <Route path="/projects/:id/cycles" element={<Private><CyclesPage /></Private>} />
+              <Route path="/settings" element={<Private><SettingsPage /></Private>} />
 
-          {/* Project management */}
-          <Route path="/projects"                  element={<ProtectedRoute><ProjectsPage /></ProtectedRoute>} />
-          <Route path="/projects/:id/board"        element={<ProtectedRoute><BoardPage /></ProtectedRoute>} />
-          <Route path="/projects/:id/issues"       element={<ProtectedRoute><IssuesPage /></ProtectedRoute>} />
-          <Route path="/projects/:id/cycles"       element={<ProtectedRoute><CyclesPage /></ProtectedRoute>} />
-
-          <Route path="*" element={<Navigate to="/projects" replace />} />
-        </Routes>
-      </BrowserRouter>
-    </AuthProvider>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
+          <Toaster />
+        </BrowserRouter>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }
