@@ -48,5 +48,9 @@ export const runDailyJob = async (now = new Date()): Promise<number> => {
   return ran;
 };
 
-export const startDailyJob = (): NodeJS.Timeout =>
-  setInterval(() => { runDailyJob().catch((err) => console.error('[daily]', err.message)); }, EVERY_MS);
+/** Runs once right away too, because a free host sleeps and only wakes for a visit. */
+export const startDailyJob = (): NodeJS.Timeout => {
+  const run = () => { runDailyJob().catch((err) => console.error('[daily]', err.message)); };
+  run();
+  return setInterval(run, EVERY_MS);
+};

@@ -3,7 +3,7 @@ services:
   - type: web
     name: devtrack
     runtime: docker
-    plan: 0.5c-512mb # smallest paid plan; the free one sleeps, and reminders can't run while it does
+    plan: free # sleeps after 15 quiet minutes; change to 0.5c-512mb ($7 a month) once people pay
     region: singapore
     healthCheckPath: /api/health
     autoDeployTrigger: checksPass

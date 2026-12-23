@@ -44,7 +44,13 @@ The server tests start the real app and call it over HTTP. They cover sign-in, w
 
 ## Put it online
 
-`render.yaml` describes one Render service that runs both the API and the client. You also need a MongoDB database, for example on Atlas. Choose a plan with backups, because the free one has none. A database from the old version is brought up to date when the server starts, and nothing in it is deleted, but take a backup first.
+`render.yaml` describes one Render service that runs both the API and the client. You also need a MongoDB database, for example on Atlas. Both have a free plan, so you can start at no cost:
+
+- **Render free** sleeps after 15 minutes without visitors, and the next visit then waits about a minute. Render advises against it for production. To stop the sleeping, change `plan` in `render.yaml` to `0.5c-512mb`.
+- **Atlas free** holds 512 MB and has no backups. Move to a plan with backups before you take payments.
+- **Follow-up emails** need the server awake in the morning. In the GitHub repository, add an Actions variable `APP_URL` with the public address, and `.github/workflows/wake.yml` visits it every hour.
+
+A database from the old version is brought up to date when the server starts, and nothing in it is deleted, but take a backup first.
 
 Every setting is explained in [`server/.env.example`](server/.env.example). The server refuses to start in production without `MONGO_URI`, `CLIENT_URL` and a `JWT_SECRET` of at least 32 characters.
 
