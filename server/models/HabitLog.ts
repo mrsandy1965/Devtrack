@@ -15,7 +15,7 @@ const habitLogSchema = new Schema<IHabitLogDocument>(
 );
 
 // One log per habit per day: logging twice can't inflate streaks or the career score.
-habitLogSchema.index({ habitId: 1, day: 1 }, { unique: true });
+habitLogSchema.index({ habitId: 1, day: 1 }, { unique: true, partialFilterExpression: { day: { $type: 'string' } } });
 habitLogSchema.index({ userId: 1, day: 1 });
 
 export default mongoose.model<IHabitLogDocument>('HabitLog', habitLogSchema);

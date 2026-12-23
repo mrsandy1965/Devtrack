@@ -6,10 +6,12 @@ import app from './app';
 import db from './config/db';
 import validateEnv from './config/env';
 import { startDailyJob } from './jobs/daily';
+import { upgradeOldData } from './utils/upgradeOldData';
 
 const start = async () => {
   validateEnv();
   await db.connect();
+  await upgradeOldData();
 
   const port = Number(process.env.PORT) || 3000;
   const server = app.listen(port, () => console.log(`DevTrack API on port ${port} (${process.env.NODE_ENV || 'development'})`));
@@ -25,4 +27,7 @@ const start = async () => {
   process.on('SIGINT', stop);
 };
 
-start();
+start().catch((err) => {
+  console.error('Could not start:', err.message);
+  process.exit(1);
+});

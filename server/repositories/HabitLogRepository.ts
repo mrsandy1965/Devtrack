@@ -22,7 +22,8 @@ class HabitLogRepository extends BaseRepository<IHabitLogDocument> {
   }
 
   async daysForHabit(habitId: string): Promise<string[]> {
-    const logs = await this.model.find({ habitId }).select('day').sort({ day: 1 }).lean().exec();
+    // Repeat logs from the old version have no day.
+    const logs = await this.model.find({ habitId, day: { $exists: true } }).select('day').sort({ day: 1 }).lean().exec();
     return logs.map((l) => l.day);
   }
 

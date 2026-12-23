@@ -44,7 +44,7 @@ The server tests start the real app and call it over HTTP. They cover sign-in, w
 
 ## Put it online
 
-`render.yaml` describes one Render service that runs both the API and the client. You also need a MongoDB database, for example on Atlas. Choose a plan with backups, because the free one has none.
+`render.yaml` describes one Render service that runs both the API and the client. You also need a MongoDB database, for example on Atlas. Choose a plan with backups, because the free one has none. A database from the old version is brought up to date when the server starts, and nothing in it is deleted, but take a backup first.
 
 Every setting is explained in [`server/.env.example`](server/.env.example). The server refuses to start in production without `MONGO_URI`, `CLIENT_URL` and a `JWT_SECRET` of at least 32 characters.
 
